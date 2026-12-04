@@ -7,4 +7,11 @@ module.exports = defineConfig([
   {
     ignores: ['dist/*'],
   },
+  {
+    files: ['src/components/ui/**/*.tsx'],
+    rules: {
+      // React Three Fiber uses Three.js JSX props (attach, args, uniforms, etc.)
+      'react/no-unknown-property': 'off',
+    },
+  },
 ]);

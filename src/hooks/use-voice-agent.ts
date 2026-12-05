@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import {
   RecordingPresets,
   requestRecordingPermissionsAsync,
@@ -24,6 +24,7 @@ import {
 
 const RECORDING_OPTIONS: RecordingOptions = {
   ...RecordingPresets.HIGH_QUALITY,
+  numberOfChannels: 1,
   isMeteringEnabled: true,
   android: {
     ...RecordingPresets.HIGH_QUALITY.android,
@@ -31,11 +32,54 @@ const RECORDING_OPTIONS: RecordingOptions = {
   },
 };
 
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function ensureAppActive(timeoutMs = 1500): Promise<void> {
+  if (Platform.OS === "web" || AppState.currentState === "active") {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      subscription.remove();
+      resolve();
+    };
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") finish();
+    });
+    const timer = setTimeout(finish, timeoutMs);
+  });
+}
+
+async function applyVoiceAudioMode(
+  allowsRecording: boolean,
+  interruptionMode: "mixWithOthers" | "doNotMix" = "mixWithOthers",
+): Promise<void> {
+  await setAudioModeAsync({
+    allowsRecording,
+    playsInSilentMode: true,
+    shouldRouteThroughEarpiece: false,
+    interruptionMode,
+  });
+}
+
 function createMessageId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function useVoiceAgent() {
+export function useVoiceAgent(options?: {
+  onTurnComplete?: (turn: { userText: string; assistantText: string }) => void;
+}) {
+  const onTurnCompleteRef = useRef(options?.onTurnComplete);
+  useEffect(() => {
+    onTurnCompleteRef.current = options?.onTurnComplete;
+  }, [options?.onTurnComplete]);
+
   const recorder = useAudioRecorder(RECORDING_OPTIONS);
   const recorderState = useAudioRecorderState(
     recorder,
@@ -137,17 +181,37 @@ export function useVoiceAgent() {
       return;
     }
 
+    await ensureAppActive();
+    await stopPlayback();
     await safeStopRecorder();
-    await setAudioModeAsync({
-      allowsRecording: true,
-      playsInSilentMode: true,
-      shouldRouteThroughEarpiece: false,
-    });
 
-    await recorder.prepareToRecordAsync();
+    const prepare = async (interruptionMode: "mixWithOthers" | "doNotMix") => {
+      await applyVoiceAudioMode(true, interruptionMode);
+      await recorder.prepareToRecordAsync();
+    };
+
+    try {
+      await prepare("mixWithOthers");
+    } catch {
+      // Wait past ExpoAudio's 100ms deferred session deactivation or TTS teardown, then retry once.
+      await waitMs(200);
+      try {
+        await prepare("doNotMix");
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "Session activation failed.";
+        if (/session activation failed/i.test(message)) {
+          throw new Error(
+            `${message}. Check that microphone access is granted, no call/Siri/Bluetooth audio session holds the mic, and you are testing on a device with mic input.`,
+          );
+        }
+        throw err;
+      }
+    }
+
     recorder.record();
     setStatus("listening");
-  }, [recorder, resetVadCounters, safeStopRecorder]);
+  }, [recorder, resetVadCounters, safeStopRecorder, stopPlayback]);
 
   const handleSpeechFinished = useCallback(async () => {
     revokeActiveBlobUrl();
@@ -188,11 +252,7 @@ export function useVoiceAgent() {
       await safeStopRecorder();
 
       // Mic stays off during playback so speaker output cannot interrupt the agent
-      await setAudioModeAsync({
-        allowsRecording: false,
-        playsInSilentMode: true,
-        shouldRouteThroughEarpiece: false,
-      });
+      await applyVoiceAudioMode(false);
 
       setStatus("speaking");
 
@@ -264,6 +324,11 @@ export function useVoiceAgent() {
           assistantMessage,
         ].slice(-AGENT_CONFIG.maxHistoryMessages);
 
+        onTurnCompleteRef.current?.({
+          userText: transcript,
+          assistantText: reply,
+        });
+
         await speakText(reply);
       } catch (err) {
         setError(
@@ -284,11 +349,7 @@ export function useVoiceAgent() {
 
     try {
       await safeStopRecorder();
-      await setAudioModeAsync({
-        allowsRecording: false,
-        playsInSilentMode: true,
-        shouldRouteThroughEarpiece: false,
-      });
+      await applyVoiceAudioMode(false);
 
       const uri = recorder.uri;
       if (!uri) {
@@ -390,11 +451,7 @@ export function useVoiceAgent() {
     resetVadCounters();
     await stopPlayback();
     await safeStopRecorder();
-    await setAudioModeAsync({
-      allowsRecording: false,
-      playsInSilentMode: true,
-      shouldRouteThroughEarpiece: false,
-    });
+    await applyVoiceAudioMode(false);
     setStatus("idle");
   }, [resetVadCounters, safeStopRecorder, stopPlayback]);
 

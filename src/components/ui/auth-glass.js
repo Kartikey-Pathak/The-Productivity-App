@@ -4,12 +4,12 @@ import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Animated,
   Easing,
   KeyboardAvoidingView,
-  KeyboardTypeOptions,
   Platform,
   Pressable,
   ScrollView,
@@ -27,13 +27,13 @@ export function AuthBackdrop() {
       Animated.sequence([
         Animated.timing(shift, {
           toValue: 1,
-          duration: 1400,
+          duration: 1300,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
         Animated.timing(shift, {
           toValue: 0,
-          duration: 1400,
+          duration: 1300,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
@@ -45,12 +45,12 @@ export function AuthBackdrop() {
 
   const driftX = shift.interpolate({
     inputRange: [0, 1],
-    outputRange: [-64, 64],
+    outputRange: [-68, 68],
   });
 
   const driftY = shift.interpolate({
     inputRange: [0, 1],
-    outputRange: [-40, 40],
+    outputRange: [-34, 34],
   });
 
   const scale = shift.interpolate({
@@ -60,7 +60,7 @@ export function AuthBackdrop() {
 
   return (
     <>
-      {/* z-0: Fast-moving dark blue, light blue, purple, and black gradient */}
+      {/* z-0: Fast-moving black top flowing into deep purple and blue bottom */}
       <View className="absolute inset-0 z-0 overflow-hidden" pointerEvents="none">
         <Animated.View
           style={{
@@ -74,10 +74,10 @@ export function AuthBackdrop() {
           }}
         >
           <LinearGradient
-            colors={["#172554", "#38bdf8", "#1e3a8a", "#6d28d9", "#000000"]}
-            locations={[0, 0.24, 0.48, 0.72, 0.94]}
-            start={{ x: 0.0, y: 0.0 }}
-            end={{ x: 1.0, y: 1.0 }}
+            colors={["#000000", "#050714", "#1b1448", "#274799", "#2876c9"]}
+            locations={[0, 0.34, 0.6, 0.82, 1]}
+            start={{ x: 0.15, y: 0 }}
+            end={{ x: 0.85, y: 1 }}
             style={{ flex: 1 }}
           />
         </Animated.View>
@@ -95,31 +95,26 @@ export function AuthBackdrop() {
           }}
         >
           <LinearGradient
-            colors={["#6d28d9", "#1e3a8a", "#60a5fa", "#3b0764", "#000000"]}
-            locations={[0, 0.26, 0.5, 0.74, 0.94]}
-            start={{ x: 1.0, y: 0.0 }}
-            end={{ x: 0.0, y: 1.0 }}
+            colors={["#000000", "#09071a", "#3b1c7a", "#1d4ed8", "#38bdf8"]}
+            locations={[0, 0.36, 0.62, 0.84, 1]}
+            start={{ x: 0.85, y: 0 }}
+            end={{ x: 0.15, y: 1 }}
             style={{ flex: 1 }}
           />
         </Animated.View>
       </View>
 
-      {/* z-10: Dark blurry glass veil over the moving gradient */}
+      {/* z-10: Soft dark blur over the moving gradient */}
       <View className="absolute inset-0 z-10" pointerEvents="none">
         <BlurView
-          intensity={36}
+          intensity={28}
           tint="dark"
           experimentalBlurMethod="dimezisBlurView"
           style={{ position: "absolute", inset: 0 }}
         />
         <LinearGradient
-          colors={[
-            "rgba(0, 0, 0, 0.3)",
-            "rgba(0, 0, 0, 0.48)",
-            "rgba(0, 0, 0, 0.82)",
-            "#000000",
-          ]}
-          locations={[0, 0.46, 0.72, 0.92]}
+          colors={["rgba(0, 0, 0, 0.55)", "rgba(0, 0, 0, 0.18)", "rgba(0, 0, 0, 0)"]}
+          locations={[0, 0.38, 0.72]}
           style={{ position: "absolute", inset: 0 }}
         />
       </View>
@@ -127,7 +122,7 @@ export function AuthBackdrop() {
   );
 }
 
-export function AuthGlassCard({ children }: { children: ReactNode }) {
+export function AuthGlassCard({ children }) {
   return (
     <View className="w-full max-w-md self-center overflow-hidden rounded-3xl border border-white/15">
       <BlurView
@@ -142,7 +137,7 @@ export function AuthGlassCard({ children }: { children: ReactNode }) {
   );
 }
 
-function BackButton({ onPress }: { onPress: () => void }) {
+function BackButton({ onPress }) {
   if (Platform.OS === "ios") {
     const symbol = (
       <SymbolView
@@ -207,7 +202,7 @@ function BackButton({ onPress }: { onPress: () => void }) {
   );
 }
 
-export function AuthScreenShell({ children }: { children: ReactNode }) {
+export function AuthScreenShell({ children }) {
   const router = useRouter();
 
   return (
@@ -252,14 +247,6 @@ export function AuthField({
   keyboardType,
   autoCapitalize = "sentences",
   secureTextEntry = false,
-}: {
-  label: string;
-  value: string;
-  onChangeText: (text: string) => void;
-  placeholder: string;
-  keyboardType?: KeyboardTypeOptions;
-  autoCapitalize?: "none" | "sentences" | "words" | "characters";
-  secureTextEntry?: boolean;
 }) {
   const [hidden, setHidden] = useState(secureTextEntry);
 
@@ -297,19 +284,15 @@ export function AuthField({
   );
 }
 
-export function AuthSubmitButton({
-  label,
-  onPress,
-}: {
-  label: string;
-  onPress: () => void;
-}) {
+export function AuthSubmitButton({ label, onPress, loading = false }) {
   return (
     <Pressable
       onPress={onPress}
+      disabled={loading}
       accessibilityLabel={label}
-      className="mt-4 h-12 w-full items-center justify-center overflow-hidden rounded-xl border border-white/15 bg-black/60 active:opacity-75"
+      className="mt-4 h-12 w-full flex-row items-center justify-center gap-2 overflow-hidden rounded-xl border border-white/15 bg-black/60 active:opacity-75 disabled:opacity-60"
     >
+      {loading ? <ActivityIndicator size="small" color="#ffffff" /> : null}
       <Text className="text-sm font-semibold text-white">{label}</Text>
       <LinearGradient
         colors={["transparent", "#06b6d4", "#6366f1", "transparent"]}
@@ -332,16 +315,21 @@ export function AuthDivider() {
   );
 }
 
-export function AuthGoogleButton({ onPress }: { onPress: () => void }) {
+export function AuthGoogleButton({ onPress, loading = false }) {
   return (
     <Pressable
       onPress={onPress}
+      disabled={loading}
       accessibilityLabel="Continue with Google"
-      className="h-12 w-full flex-row items-center justify-center gap-3 rounded-full border border-white/15 bg-white/10 px-4 active:bg-white/15"
+      className="h-12 w-full flex-row items-center justify-center gap-3 rounded-full border border-white/15 bg-white/10 px-4 active:bg-white/15 disabled:opacity-60"
     >
-      <Ionicons name="logo-google" size={18} color="#e5e5e5" />
+      {loading ? (
+        <ActivityIndicator size="small" color="#e5e5e5" />
+      ) : (
+        <Ionicons name="logo-google" size={18} color="#e5e5e5" />
+      )}
       <Text className="text-sm font-medium text-neutral-200">
-        Continue with Google
+        {loading ? "Connecting Google..." : "Continue with Google"}
       </Text>
     </Pressable>
   );

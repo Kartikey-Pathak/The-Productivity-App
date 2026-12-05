@@ -9,42 +9,45 @@ import {
   AuthScreenShell,
   AuthSubmitButton,
 } from "@/components/ui/auth-glass";
+import { useGoogleAuth } from "@/hooks/use-google-auth";
+import { loginUser } from "@/lib/auth-client";
 
-export default function SignUpScreen() {
-  const [username, setUsername] = useState("");
+export default function SignInScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const handleSignUp = () => {
-    if (!username.trim() || !email.trim() || !password) {
+  const { startGoogleAuth, googleLoading } = useGoogleAuth({
+    onSuccess: () => {},
+    onError: (msg) => setError(msg),
+  });
+
+  const handleSignIn = async () => {
+    if (!email.trim() || !password) {
       setError("Please fill all required fields.");
       return;
     }
-    setError("");
-    // TODO: connect sign-up endpoint and verification flow
-  };
 
-  const handleGoogleSignUp = () => {
-    // TODO: connect Google OAuth sign-up
+    try {
+      setError("");
+      setLoading(true);
+      await loginUser({ email: email.trim(), password });
+    } catch (err) {
+      setError(err?.message || "Invalid email or password.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <AuthScreenShell>
-      <Text className="text-2xl font-bold text-white">Welcome User</Text>
+      <Text className="text-2xl font-bold text-white">Welcome Back</Text>
       <Text className="mt-2 text-sm leading-5 text-white/60">
-        Create your account to get started with AI productivity tools.
+        Sign in to continue your AI voice conversations and workflow.
       </Text>
 
       <View className="mt-7">
-        <AuthField
-          label="Username"
-          value={username}
-          onChangeText={setUsername}
-          placeholder="projectmayhem"
-          autoCapitalize="none"
-        />
-
         <AuthField
           label="Email Address"
           value={email}
@@ -63,26 +66,26 @@ export default function SignUpScreen() {
           secureTextEntry
         />
 
-        <Text className="mb-3 text-xs text-white/45">
-          Note: Your password will be encrypted.
-        </Text>
-
         {error ? (
           <Text className="mb-2 text-xs text-rose-400">{error}</Text>
         ) : null}
 
-        <AuthSubmitButton label="Sign Up →" onPress={handleSignUp} />
+        <AuthSubmitButton
+          label={loading ? "Signing in..." : "Sign In →"}
+          onPress={handleSignIn}
+          loading={loading}
+        />
       </View>
 
       <AuthDivider />
 
-      <AuthGoogleButton onPress={handleGoogleSignUp} />
+      <AuthGoogleButton onPress={startGoogleAuth} loading={googleLoading} />
 
       <View className="mt-7 flex-row items-center justify-center gap-1">
-        <Text className="text-sm text-white/60">Already have an account?</Text>
-        <Link href="/sign-in" replace asChild>
+        <Text className="text-sm text-white/60">Don&apos;t have an account?</Text>
+        <Link href="/sign-up" replace asChild>
           <Pressable hitSlop={8}>
-            <Text className="text-sm font-semibold text-cyan-400">Sign In</Text>
+            <Text className="text-sm font-semibold text-cyan-400">Sign Up</Text>
           </Pressable>
         </Link>
       </View>

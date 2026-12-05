@@ -1,4 +1,3 @@
-import { BlurView } from "expo-blur";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
@@ -10,32 +9,14 @@ import heroIconBlue from "@/assets/images/hero-icon-blue.png";
 import heroIconChrome from "@/assets/images/hero-icon-chrome.png";
 import heroIconGlass from "@/assets/images/hero-icon-glass.png";
 import heroIconPurple from "@/assets/images/hero-icon-purple.png";
+import { AuthBackdrop } from "@/components/ui/auth-glass";
 import { GradientOrb } from "@/components/ui/gradient-orb";
 
 export default function WelcomeScreen() {
   const router = useRouter();
-  const [shift] = useState(() => new Animated.Value(0));
   const [float] = useState(() => new Animated.Value(0));
 
-  // Fast-moving dark blue, light blue, purple, and black gradient
   useEffect(() => {
-    const gradientLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(shift, {
-          toValue: 1,
-          duration: 1400,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-        Animated.timing(shift, {
-          toValue: 0,
-          duration: 1400,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-
     const iconLoop = Animated.loop(
       Animated.sequence([
         Animated.timing(float, {
@@ -53,28 +34,9 @@ export default function WelcomeScreen() {
       ]),
     );
 
-    gradientLoop.start();
     iconLoop.start();
-    return () => {
-      gradientLoop.stop();
-      iconLoop.stop();
-    };
-  }, [shift, float]);
-
-  const driftX = shift.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-64, 64],
-  });
-
-  const driftY = shift.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-40, 40],
-  });
-
-  const scale = shift.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 1.12],
-  });
+    return () => iconLoop.stop();
+  }, [float]);
 
   const floatUp = float.interpolate({
     inputRange: [0, 1],
@@ -87,68 +49,16 @@ export default function WelcomeScreen() {
   });
 
   const handleSignIn = () => {
-    router.push("/sign-in");
+    router.push("./sign-in");
   };
 
   const handleSignUp = () => {
-    router.push("/sign-up");
+    router.push("./sign-up");
   };
 
   return (
     <View className="flex-1 bg-black">
-      {/* z-0: Fast-moving dark blue, light blue, purple, and black backdrop */}
-      <View className="absolute inset-0 z-0 overflow-hidden" pointerEvents="none">
-        <Animated.View
-          style={{
-            position: "absolute",
-            inset: -96,
-            transform: [
-              { translateX: driftX },
-              { translateY: driftY },
-              { scale },
-            ],
-          }}
-        >
-          <LinearGradient
-            colors={["#172554", "#38bdf8", "#1e3a8a", "#6d28d9", "#000000"]}
-            locations={[0, 0.24, 0.48, 0.72, 0.94]}
-            start={{ x: 0.0, y: 0.0 }}
-            end={{ x: 1.0, y: 1.0 }}
-            style={{ flex: 1 }}
-          />
-        </Animated.View>
-
-        <Animated.View
-          style={{
-            position: "absolute",
-            inset: -96,
-            opacity: shift,
-            transform: [
-              { translateX: Animated.multiply(driftX, -1) },
-              { translateY: Animated.multiply(driftY, -1) },
-              { scale },
-            ],
-          }}
-        >
-          <LinearGradient
-            colors={["#6d28d9", "#1e3a8a", "#60a5fa", "#3b0764", "#000000"]}
-            locations={[0, 0.26, 0.5, 0.74, 0.94]}
-            start={{ x: 1.0, y: 0.0 }}
-            end={{ x: 0.0, y: 1.0 }}
-            style={{ flex: 1 }}
-          />
-        </Animated.View>
-      </View>
-
-      {/* z-10: Darkish blurry overlay over the gradient, behind orbiz and icons */}
-      <View className="absolute inset-0 z-10 bg-black/25" pointerEvents="none">
-        <BlurView
-          intensity={60}
-          tint="dark"
-          experimentalBlurMethod="dimezisBlurView"
-          style={{ position: "absolute", inset: 0 }}
-        />
-      </View>
+      <AuthBackdrop />
 
       {/* z-20: Larger transparent 3D GradientOrb */}
       <View

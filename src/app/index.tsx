@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Animated, Easing, Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -14,9 +14,12 @@ import { GradientOrb } from "@/components/ui/gradient-orb";
 
 export default function WelcomeScreen() {
   const router = useRouter();
+  const isFocused = useIsFocused();
   const [float] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
+    if (!isFocused) return;
+
     const iconLoop = Animated.loop(
       Animated.sequence([
         Animated.timing(float, {
@@ -36,7 +39,7 @@ export default function WelcomeScreen() {
 
     iconLoop.start();
     return () => iconLoop.stop();
-  }, [float]);
+  }, [float, isFocused]);
 
   const floatUp = float.interpolate({
     inputRange: [0, 1],
@@ -94,6 +97,7 @@ export default function WelcomeScreen() {
       >
         <View className="relative h-full w-full max-w-[430px]">
           <Animated.View
+            renderToHardwareTextureAndroid
             style={{
               position: "absolute",
               top: "14%",
@@ -111,6 +115,7 @@ export default function WelcomeScreen() {
           </Animated.View>
 
           <Animated.View
+            renderToHardwareTextureAndroid
             style={{
               position: "absolute",
               top: "8%",
@@ -128,6 +133,7 @@ export default function WelcomeScreen() {
           </Animated.View>
 
           <Animated.View
+            renderToHardwareTextureAndroid
             style={{
               position: "absolute",
               top: "33%",
@@ -145,6 +151,7 @@ export default function WelcomeScreen() {
           </Animated.View>
 
           <Animated.View
+            renderToHardwareTextureAndroid
             style={{
               position: "absolute",
               top: "54%",

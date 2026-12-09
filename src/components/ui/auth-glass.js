@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { LinearGradient } from "expo-linear-gradient";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 import { useEffect, useState } from "react";
 import {
@@ -20,20 +20,23 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 export function AuthBackdrop() {
+  const isFocused = useIsFocused();
   const [shift] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
+    if (!isFocused) return;
+
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(shift, {
           toValue: 1,
-          duration: 1300,
+          duration: 3600,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
         Animated.timing(shift, {
           toValue: 0,
-          duration: 1300,
+          duration: 3600,
           easing: Easing.inOut(Easing.sin),
           useNativeDriver: true,
         }),
@@ -41,84 +44,41 @@ export function AuthBackdrop() {
     );
     loop.start();
     return () => loop.stop();
-  }, [shift]);
-
-  const driftX = shift.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-68, 68],
-  });
-
-  const driftY = shift.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-34, 34],
-  });
-
-  const scale = shift.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 1.12],
-  });
+  }, [isFocused, shift]);
 
   return (
-    <>
-      {/* z-0: Fast-moving black top flowing into deep purple and blue bottom */}
-      <View className="absolute inset-0 z-0 overflow-hidden" pointerEvents="none">
-        <Animated.View
-          style={{
-            position: "absolute",
-            inset: -96,
-            transform: [
-              { translateX: driftX },
-              { translateY: driftY },
-              { scale },
-            ],
-          }}
-        >
-          <LinearGradient
-            colors={["#000000", "#050714", "#1b1448", "#274799", "#2876c9"]}
-            locations={[0, 0.34, 0.6, 0.82, 1]}
-            start={{ x: 0.15, y: 0 }}
-            end={{ x: 0.85, y: 1 }}
-            style={{ flex: 1 }}
-          />
-        </Animated.View>
+    <View className="absolute inset-0 z-0" pointerEvents="none">
+      {/* Static base gradient cached on GPU */}
+      <LinearGradient
+        colors={["#000000", "#050714", "#1b1448", "#274799", "#2876c9"]}
+        locations={[0, 0.34, 0.6, 0.82, 1]}
+        start={{ x: 0.15, y: 0 }}
+        end={{ x: 0.85, y: 1 }}
+        style={{ position: "absolute", inset: 0 }}
+      />
 
-        <Animated.View
-          style={{
-            position: "absolute",
-            inset: -96,
-            opacity: shift,
-            transform: [
-              { translateX: Animated.multiply(driftX, -1) },
-              { translateY: Animated.multiply(driftY, -1) },
-              { scale },
-            ],
-          }}
-        >
-          <LinearGradient
-            colors={["#000000", "#09071a", "#3b1c7a", "#1d4ed8", "#38bdf8"]}
-            locations={[0, 0.36, 0.62, 0.84, 1]}
-            start={{ x: 0.85, y: 0 }}
-            end={{ x: 0.15, y: 1 }}
-            style={{ flex: 1 }}
-          />
-        </Animated.View>
-      </View>
-
-      {/* z-10: Soft dark blur over the moving gradient */}
-      <View className="absolute inset-0 z-10" pointerEvents="none">
-        <BlurView
-          intensity={28}
-          tint="dark"
-          experimentalBlurMethod="dimezisBlurView"
-          style={{ position: "absolute", inset: 0 }}
-        />
+      {/* Single opacity-only crossfade layer avoids per-frame re-rasterization and blur */}
+      <Animated.View
+        renderToHardwareTextureAndroid
+        shouldRasterizeIOS
+        style={{ position: "absolute", inset: 0, opacity: shift }}
+      >
         <LinearGradient
-          colors={["rgba(0, 0, 0, 0.55)", "rgba(0, 0, 0, 0.18)", "rgba(0, 0, 0, 0)"]}
-          locations={[0, 0.38, 0.72]}
-          style={{ position: "absolute", inset: 0 }}
+          colors={["#000000", "#09071a", "#3b1c7a", "#1d4ed8", "#38bdf8"]}
+          locations={[0, 0.36, 0.62, 0.84, 1]}
+          start={{ x: 0.85, y: 0 }}
+          end={{ x: 0.15, y: 1 }}
+          style={{ flex: 1 }}
         />
-      </View>
-    </>
+      </Animated.View>
+
+      {/* Soft dark top vignette */}
+      <LinearGradient
+        colors={["rgba(0, 0, 0, 0.55)", "rgba(0, 0, 0, 0.18)", "rgba(0, 0, 0, 0)"]}
+        locations={[0, 0.38, 0.72]}
+        style={{ position: "absolute", inset: 0 }}
+      />
+    </View>
   );
 }
 
@@ -126,10 +86,10 @@ export function AuthGlassCard({ children }) {
   return (
     <View className="w-full max-w-md self-center overflow-hidden rounded-3xl border border-white/15">
       <BlurView
-        intensity={55}
+        intensity={40}
         tint="dark"
         experimentalBlurMethod="dimezisBlurView"
-        style={{ backgroundColor: "rgba(0, 0, 0, 0.45)", padding: 24 }}
+        style={{ backgroundColor: "rgba(0, 0, 0, 0.48)", padding: 24 }}
       >
         {children}
       </BlurView>
@@ -239,6 +199,15 @@ export function AuthScreenShell({ children }) {
   );
 }
 
+const SHAKE_STEPS = [
+  [-10, 55],
+  [10, 70],
+  [-7, 70],
+  [7, 70],
+  [-3, 60],
+  [0, 55],
+];
+
 export function AuthField({
   label,
   value,
@@ -247,39 +216,67 @@ export function AuthField({
   keyboardType,
   autoCapitalize = "sentences",
   secureTextEntry = false,
+  error = false,
+  shakeKey = 0,
 }) {
   const [hidden, setHidden] = useState(secureTextEntry);
+  const [shakeAnim] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    if (!shakeKey) return;
+
+    shakeAnim.setValue(0);
+    const animation = Animated.sequence(
+      SHAKE_STEPS.map(([toValue, duration]) =>
+        Animated.timing(shakeAnim, {
+          toValue,
+          duration,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ),
+    );
+    animation.start();
+
+    return () => animation.stop();
+  }, [shakeKey, shakeAnim]);
 
   return (
     <View className="mb-4 w-full">
       <Text className="mb-2 text-sm font-medium text-white">{label}</Text>
-      <View className="h-12 flex-row items-center rounded-xl border border-white/15 bg-black/40 px-4">
-        <TextInput
-          value={value}
-          onChangeText={onChangeText}
-          placeholder={placeholder}
-          placeholderTextColor="rgba(255, 255, 255, 0.38)"
-          keyboardType={keyboardType}
-          autoCapitalize={autoCapitalize}
-          autoCorrect={false}
-          secureTextEntry={secureTextEntry ? hidden : false}
-          className="flex-1 text-sm text-white"
-        />
-        {secureTextEntry ? (
-          <Pressable
-            onPress={() => setHidden((prev) => !prev)}
-            accessibilityLabel={hidden ? "Show password" : "Hide password"}
-            hitSlop={8}
-            className="ml-2"
-          >
-            <Ionicons
-              name={hidden ? "eye-outline" : "eye-off-outline"}
-              size={18}
-              color="rgba(255, 255, 255, 0.55)"
-            />
-          </Pressable>
-        ) : null}
-      </View>
+      <Animated.View style={{ transform: [{ translateX: shakeAnim }] }}>
+        <View
+          className={`h-12 flex-row items-center rounded-xl border bg-black/40 px-4 ${
+            error ? "border-red-500" : "border-white/15"
+          }`}
+        >
+          <TextInput
+            value={value}
+            onChangeText={onChangeText}
+            placeholder={placeholder}
+            placeholderTextColor="rgba(255, 255, 255, 0.38)"
+            keyboardType={keyboardType}
+            autoCapitalize={autoCapitalize}
+            autoCorrect={false}
+            secureTextEntry={secureTextEntry ? hidden : false}
+            className="flex-1 text-sm text-white"
+          />
+          {secureTextEntry ? (
+            <Pressable
+              onPress={() => setHidden((prev) => !prev)}
+              accessibilityLabel={hidden ? "Show password" : "Hide password"}
+              hitSlop={8}
+              className="ml-2"
+            >
+              <Ionicons
+                name={hidden ? "eye-outline" : "eye-off-outline"}
+                size={18}
+                color="rgba(255, 255, 255, 0.55)"
+              />
+            </Pressable>
+          ) : null}
+        </View>
+      </Animated.View>
     </View>
   );
 }

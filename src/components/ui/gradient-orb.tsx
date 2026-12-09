@@ -1,10 +1,10 @@
 import { Canvas } from "@react-three/fiber";
-import { useMemo } from "react";
+import { useIsFocused } from "expo-router";
 import { View } from "react-native";
 
 import {
-  GRADIENT_ORB_DEFAULTS,
   GradientScene,
+  useGradientOrbConfig,
   type GradientOrbConfig,
 } from "./gradient-orb-scene";
 
@@ -13,25 +13,31 @@ export type { GradientOrbConfig };
 export function GradientOrb({
   config: configOverrides,
   className = "",
+  paused = false,
 }: {
   config?: GradientOrbConfig;
   className?: string;
+  paused?: boolean;
 }) {
-  const configKey = JSON.stringify(configOverrides);
-  const config = useMemo(
-    () => ({ ...GRADIENT_ORB_DEFAULTS, ...configOverrides }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [configKey],
-  );
-
+  const isFocused = useIsFocused();
+  const config = useGradientOrbConfig(configOverrides);
   const isTransparent = config.background === "transparent";
+  const isPaused = paused || !isFocused;
 
   return (
     <View
       className={`h-full w-full ${className}`}
       style={{ backgroundColor: isTransparent ? "transparent" : config.background }}
     >
-      <Canvas gl={{ antialias: true, alpha: isTransparent }}>
+      <Canvas
+        dpr={[1, 1.5]}
+        frameloop={isPaused ? "never" : "always"}
+        gl={{
+          antialias: false,
+          alpha: isTransparent,
+          powerPreference: "high-performance",
+        }}
+      >
         {!isTransparent && (
           <color attach="background" args={[config.background]} />
         )}

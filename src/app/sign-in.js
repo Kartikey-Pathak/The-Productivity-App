@@ -17,6 +17,8 @@ export default function SignInScreen() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [passwordError, setPasswordError] = useState(false);
+  const [passwordShakeKey, setPasswordShakeKey] = useState(0);
 
   const { startGoogleAuth, googleLoading } = useGoogleAuth({
     onSuccess: () => {},
@@ -31,10 +33,16 @@ export default function SignInScreen() {
 
     try {
       setError("");
+      setPasswordError(false);
       setLoading(true);
       await loginUser({ email: email.trim(), password });
     } catch (err) {
       setError(err?.message || "Invalid email or password.");
+      if (err?.status === 401) {
+        setPasswordError(true);
+        setPasswordShakeKey((prev) => prev + 1);
+        setPassword("");
+      }
     } finally {
       setLoading(false);
     }
@@ -60,10 +68,16 @@ export default function SignInScreen() {
         <AuthField
           label="Password"
           value={password}
-          onChangeText={setPassword}
+          onChangeText={(text) => {
+            setPassword(text);
+            if (passwordError) setPasswordError(false);
+            if (error) setError("");
+          }}
           placeholder="••••••••"
           autoCapitalize="none"
           secureTextEntry
+          error={passwordError}
+          shakeKey={passwordShakeKey}
         />
 
         {error ? (

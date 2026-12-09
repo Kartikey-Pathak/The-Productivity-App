@@ -33,6 +33,69 @@ export const GRADIENT_ORB_DEFAULTS: Required<GradientOrbConfig> = {
   isSpeaking: false,
 };
 
+export function useGradientOrbConfig(
+  configOverrides?: GradientOrbConfig,
+): Required<GradientOrbConfig> {
+  return useMemo(
+    () => ({
+      background:
+        configOverrides?.background ?? GRADIENT_ORB_DEFAULTS.background,
+      hue: configOverrides?.hue ?? GRADIENT_ORB_DEFAULTS.hue,
+      rotationSpeed:
+        configOverrides?.rotationSpeed ?? GRADIENT_ORB_DEFAULTS.rotationSpeed,
+      noiseScale:
+        configOverrides?.noiseScale ?? GRADIENT_ORB_DEFAULTS.noiseScale,
+      innerRadius:
+        configOverrides?.innerRadius ?? GRADIENT_ORB_DEFAULTS.innerRadius,
+      reactivity:
+        configOverrides?.reactivity ?? GRADIENT_ORB_DEFAULTS.reactivity,
+      isSpeaking:
+        configOverrides?.isSpeaking ?? GRADIENT_ORB_DEFAULTS.isSpeaking,
+    }),
+    [
+      configOverrides?.background,
+      configOverrides?.hue,
+      configOverrides?.rotationSpeed,
+      configOverrides?.noiseScale,
+      configOverrides?.innerRadius,
+      configOverrides?.reactivity,
+      configOverrides?.isSpeaking,
+    ],
+  );
+}
+
+const BASE_COLOR_0: readonly [number, number, number] = [0.239, 0.353, 1.0];
+const BASE_COLOR_1: readonly [number, number, number] = [0.616, 0.0, 1.0];
+const BASE_COLOR_2: readonly [number, number, number] = [1.0, 0.373, 0.122];
+
+function setAdjustedHueColor(
+  target: THREE.Vector3,
+  [r, g, b]: readonly [number, number, number],
+  hueDeg: number,
+) {
+  if (Math.abs(hueDeg) < 0.001) {
+    target.set(r, g, b);
+    return;
+  }
+
+  const hueRad = (hueDeg * Math.PI) / 180;
+  const cosA = Math.cos(hueRad);
+  const sinA = Math.sin(hueRad);
+
+  const y = 0.299 * r + 0.587 * g + 0.114 * b;
+  const i = 0.596 * r - 0.274 * g - 0.322 * b;
+  const q = 0.211 * r - 0.523 * g + 0.312 * b;
+
+  const iRot = i * cosA - q * sinA;
+  const qRot = i * sinA + q * cosA;
+
+  target.set(
+    y + 0.956 * iRot + 0.621 * qRot,
+    y - 0.272 * iRot - 0.647 * qRot,
+    y - 1.106 * iRot + 1.703 * qRot,
+  );
+}
+
 const vertexShader = /* glsl */ `
   varying vec2 vUv;
 
@@ -43,43 +106,18 @@ const vertexShader = /* glsl */ `
 `;
 
 const fragmentShader = /* glsl */ `
-  precision highp float;
+  precision mediump float;
 
   uniform float iTime;
   uniform vec3 iResolution;
-  uniform float hue;
   uniform float rot;
   uniform float noiseScale;
   uniform float innerRadius;
+  uniform vec3 uColor0;
+  uniform vec3 uColor1;
+  uniform vec3 uColor2;
 
   varying vec2 vUv;
-
-  // --- YIQ color space hue rotation ---
-
-  vec3 rgb2yiq(vec3 c) {
-    return vec3(
-      dot(c, vec3(0.299, 0.587, 0.114)),
-      dot(c, vec3(0.596, -0.274, -0.322)),
-      dot(c, vec3(0.211, -0.523, 0.312))
-    );
-  }
-
-  vec3 yiq2rgb(vec3 c) {
-    return vec3(
-      c.x + 0.956 * c.y + 0.621 * c.z,
-      c.x - 0.272 * c.y - 0.647 * c.z,
-      c.x - 1.106 * c.y + 1.703 * c.z
-    );
-  }
-
-  vec3 adjustHue(vec3 color, float hueDeg) {
-    float hueRad = radians(hueDeg);
-    vec3 yiq = rgb2yiq(color);
-    float cosA = cos(hueRad);
-    float sinA = sin(hueRad);
-    yiq.yz = vec2(yiq.y * cosA - yiq.z * sinA, yiq.y * sinA + yiq.z * cosA);
-    return yiq2rgb(yiq);
-  }
 
   // --- 3D simplex noise (hash-based) ---
 
@@ -117,11 +155,6 @@ const fragmentShader = /* glsl */ `
     return vec4(colorIn.rgb / (a + 1e-5), a);
   }
 
-  const vec3 baseColor0 = vec3(0.239, 0.353, 1.0);
-  const vec3 baseColor1 = vec3(0.616, 0.0, 1.0);
-  const vec3 baseColor2 = vec3(1.0, 0.373, 0.122);
-  const vec3 baseColor3 = vec3(0.0, 0.0, 0.0);
-
   float light1(float intensity, float attenuation, float dist) {
     return intensity / (1.0 + dist * attenuation);
   }
@@ -131,19 +164,17 @@ const fragmentShader = /* glsl */ `
   }
 
   vec4 draw(vec2 uv) {
-    vec3 color0 = adjustHue(baseColor0, hue);
-    vec3 color1 = adjustHue(baseColor1, hue);
-    vec3 color2 = adjustHue(baseColor2, hue);
-    vec3 color3 = adjustHue(baseColor3, hue);
-
     float len = length(uv);
-    float invLen = len > 0.0 ? 1.0 / len : 0.0;
+    // Pixels outside unit radius evaluate to alpha 0; skip noise & lighting math
+    if (len >= 1.0) {
+      return vec4(0.0);
+    }
 
     float pulse = sin(iTime * 1.5) * 0.02;
     float n0 = snoise3(vec3(uv * noiseScale, iTime * 0.5)) * 0.5 + 0.5;
     float r0 = mix(mix(innerRadius + pulse, 1.0, 0.4), mix(innerRadius + pulse, 1.0, 0.6), n0);
 
-    float d0 = distance(uv, (r0 * invLen) * uv);
+    float d0 = abs(len - r0);
     float v0 = light1(1.0, 10.0, d0);
     v0 *= smoothstep(r0 * 1.05, r0, len);
     float cl = cos(atan(uv.y, uv.x) + iTime * 2.0) * 0.5 + 0.5;
@@ -157,9 +188,9 @@ const fragmentShader = /* glsl */ `
     float v2 = smoothstep(1.0, mix(innerRadius, 1.0, n0 * 0.5), len);
     float v3 = smoothstep(innerRadius, mix(innerRadius, 1.0, 0.5), len);
 
-    vec3 col = mix(color1, color2, cl);
-    col = mix(col, color0, n0);
-    col = mix(color3, col, v0);
+    vec3 col = mix(uColor1, uColor2, cl);
+    col = mix(col, uColor0, n0);
+    col = mix(vec3(0.0), col, v0);
     col = (col + v1) * v2 * v3;
     col = clamp(col, 0.0, 1.0);
 
@@ -191,6 +222,9 @@ export function GradientScene({
   const rotRef = useRef(0);
   const lastTimeRef = useRef(0);
   const smoothReactivityRef = useRef(0);
+  const hueRef = useRef(GRADIENT_ORB_DEFAULTS.hue);
+  const lastAppliedHueRef = useRef(GRADIENT_ORB_DEFAULTS.hue);
+  const lastSizeRef = useRef({ w: 0, h: 0 });
 
   useEffect(() => {
     configRef.current = config;
@@ -217,10 +251,12 @@ export function GradientScene({
     () => ({
       iTime: { value: 0 },
       iResolution: { value: new THREE.Vector3(1, 1, 1) },
-      hue: { value: GRADIENT_ORB_DEFAULTS.hue },
       rot: { value: 0 },
       noiseScale: { value: GRADIENT_ORB_DEFAULTS.noiseScale },
       innerRadius: { value: GRADIENT_ORB_DEFAULTS.innerRadius },
+      uColor0: { value: new THREE.Vector3(...BASE_COLOR_0) },
+      uColor1: { value: new THREE.Vector3(...BASE_COLOR_1) },
+      uColor2: { value: new THREE.Vector3(...BASE_COLOR_2) },
     }),
     [],
   );
@@ -244,28 +280,41 @@ export function GradientScene({
     const activity = smoothReactivityRef.current;
 
     rotRef.current += dt * (current.rotationSpeed + activity * 1.1);
+    hueRef.current += (current.hue - hueRef.current) * Math.min(1, dt * 5);
 
     const u = materialRef.current.uniforms;
     if (
       !u.iTime ||
-      !u.hue ||
       !u.rot ||
       !u.iResolution ||
       !u.noiseScale ||
-      !u.innerRadius
+      !u.innerRadius ||
+      !u.uColor0 ||
+      !u.uColor1 ||
+      !u.uColor2
     ) {
       return;
     }
 
     const w = Math.max(size.width * viewport.dpr, 1);
     const h = Math.max(size.height * viewport.dpr, 1);
+    if (w !== lastSizeRef.current.w || h !== lastSizeRef.current.h) {
+      lastSizeRef.current.w = w;
+      lastSizeRef.current.h = h;
+      u.iResolution.value.set(w, h, w / h);
+    }
+
+    if (Math.abs(hueRef.current - lastAppliedHueRef.current) > 0.01) {
+      lastAppliedHueRef.current = hueRef.current;
+      setAdjustedHueColor(u.uColor0.value, BASE_COLOR_0, hueRef.current);
+      setAdjustedHueColor(u.uColor1.value, BASE_COLOR_1, hueRef.current);
+      setAdjustedHueColor(u.uColor2.value, BASE_COLOR_2, hueRef.current);
+    }
 
     u.iTime.value = t;
-    u.hue.value += (current.hue - u.hue.value) * Math.min(1, dt * 5);
     u.rot.value = rotRef.current;
     u.noiseScale.value = current.noiseScale + activity * 0.45;
     u.innerRadius.value = Math.min(0.6, current.innerRadius + activity * 0.24);
-    u.iResolution.value.set(w, h, w / h);
   });
 
   return (

@@ -3,16 +3,39 @@ import { getServerEnv } from "@/lib/env";
 
 const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
 
-export interface GroqChatMessage {
-  role: "system" | "user" | "assistant";
-  content: string;
+export interface GroqToolDefinition {
+  type: "function";
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
 }
 
-function getGroqApiKey(): string {
+export interface GroqToolCall {
+  id: string;
+  type: "function";
+  function: {
+    name: string;
+    arguments: string;
+  };
+}
+
+export interface GroqChatMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string | null;
+  tool_calls?: GroqToolCall[];
+  tool_call_id?: string;
+}
+
+function getGroqApiKey(apiKeyOverride?: string): string {
+  const custom = apiKeyOverride?.trim();
+  if (custom) return custom;
+
   const key = getServerEnv("GROQ_API", "GROQ_API_KEY");
   if (!key) {
     throw new Error(
-      "Missing GROQ_API in .env. Set GROQ_API=your_key and restart the server.",
+      "Missing GROQ_API in .env. Set GROQ_API=your_key or add your own key in Settings.",
     );
   }
   return key;
@@ -44,8 +67,9 @@ export async function transcribeAudioWithGroq(
   file: Blob,
   fileName: string,
   language?: string,
+  apiKeyOverride?: string,
 ): Promise<string> {
-  const apiKey = getGroqApiKey();
+  const apiKey = getGroqApiKey(apiKeyOverride);
 
   const formData = new FormData();
   formData.append("file", file, fileName);
@@ -95,15 +119,18 @@ export async function transcribeAudioWithGroq(
   return rawText;
 }
 
-export async function chatWithGroq(
+export async function chatWithGroqTools(
   messages: GroqChatMessage[],
   options?: {
     model?: string;
     temperature?: number;
     maxTokens?: number;
+    tools?: GroqToolDefinition[];
+    toolChoice?: "auto" | "none";
+    apiKey?: string;
   },
-): Promise<string> {
-  const apiKey = getGroqApiKey();
+): Promise<{ content: string; toolCalls: GroqToolCall[] }> {
+  const apiKey = getGroqApiKey(options?.apiKey);
 
   const model = options?.model ?? AGENT_CONFIG.llmModel;
   const payload: Record<string, unknown> = {
@@ -112,6 +139,11 @@ export async function chatWithGroq(
     temperature: options?.temperature ?? AGENT_CONFIG.temperature,
     max_tokens: options?.maxTokens ?? AGENT_CONFIG.maxTokens,
   };
+
+  if (options?.tools?.length) {
+    payload.tools = options.tools;
+    payload.tool_choice = options.toolChoice ?? "auto";
+  }
 
   if (model.startsWith("openai/gpt-oss-")) {
     payload.reasoning_effort = AGENT_CONFIG.reasoningEffort;
@@ -131,7 +163,91 @@ export async function chatWithGroq(
   }
 
   const data = (await response.json()) as {
-    choices?: { message?: { content?: string } }[];
+    choices?: {
+      message?: {
+        content?: string | null;
+        tool_calls?: GroqToolCall[];
+      };
+    }[];
   };
-  return (data.choices?.[0]?.message?.content ?? "").trim();
+
+  const message = data.choices?.[0]?.message;
+  return {
+    content: (message?.content ?? "").trim(),
+    toolCalls: Array.isArray(message?.tool_calls) ? message.tool_calls : [],
+  };
+}
+
+export async function chatWithGroq(
+  messages: GroqChatMessage[],
+  options?: {
+    model?: string;
+    temperature?: number;
+    maxTokens?: number;
+    apiKey?: string;
+  },
+): Promise<string> {
+  const result = await chatWithGroqTools(messages, options);
+  return result.content;
+}
+
+export interface GroqUsage {
+  limitRequests: number;
+  remainingRequests: number;
+  usedRequests: number;
+  limitTokens: number;
+  remainingTokens: number;
+  usedTokens: number;
+  resetRequests: string;
+  resetTokens: string;
+  region: string;
+  model: string;
+}
+
+export async function getGroqUsage(apiKeyOverride?: string): Promise<GroqUsage> {
+  const apiKey = getGroqApiKey(apiKeyOverride);
+  const model = AGENT_CONFIG.llmModel;
+
+  const response = await fetch(`${GROQ_BASE_URL}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages: [{ role: "user", content: "ping" }],
+      max_tokens: 1,
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error(await parseGroqError(response));
+  }
+
+  const limitRequests = Number(
+    response.headers.get("x-ratelimit-limit-requests") || 0,
+  );
+  const remainingRequests = Number(
+    response.headers.get("x-ratelimit-remaining-requests") || 0,
+  );
+  const limitTokens = Number(
+    response.headers.get("x-ratelimit-limit-tokens") || 0,
+  );
+  const remainingTokens = Number(
+    response.headers.get("x-ratelimit-remaining-tokens") || 0,
+  );
+
+  return {
+    limitRequests,
+    remainingRequests,
+    usedRequests: Math.max(0, limitRequests - remainingRequests),
+    limitTokens,
+    remainingTokens,
+    usedTokens: Math.max(0, limitTokens - remainingTokens),
+    resetRequests: response.headers.get("x-ratelimit-reset-requests") || "",
+    resetTokens: response.headers.get("x-ratelimit-reset-tokens") || "",
+    region: response.headers.get("x-groq-region") || "",
+    model,
+  };
 }

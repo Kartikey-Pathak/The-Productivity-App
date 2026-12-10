@@ -112,6 +112,10 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    avatar: {
+      type: String,
+      default: null,
+    },
     chats: {
       type: [chatSessionSchema],
       default: [],
@@ -139,6 +143,7 @@ export function toPublicUser(user) {
     id: String(user._id),
     username: user.username,
     email: user.email,
+    avatar: user.avatar || null,
     voiceRateLimit: user.voiceRateLimit || {
       dailyLimitSeconds: null,
       usedSecondsToday: 0,

@@ -1,5 +1,8 @@
 import { AGENT_CONFIG } from "@/constants/agent";
-import { chatWithGroq, type GroqChatMessage } from "@/lib/groq";
+import { runAssistantWithProductivityTools } from "@/lib/ai-todos";
+import { getTokenUserId } from "@/lib/auth-server";
+import { connectDB } from "@/lib/db";
+import { User } from "@/models/user";
 
 interface ChatRequestBody {
   messages?: { role: "user" | "assistant"; content: string }[];
@@ -36,24 +39,36 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const systemPrompt =
+    const basePrompt =
       typeof body.systemPrompt === "string" && body.systemPrompt.trim()
         ? body.systemPrompt.trim()
         : AGENT_CONFIG.systemPrompt;
 
-    const messages: GroqChatMessage[] = [
-      { role: "system", content: systemPrompt },
-      ...trimmedHistory,
-    ];
+    const userId = getTokenUserId(request);
+    let user = null;
+    if (userId) {
+      await connectDB();
+      user = await User.findById(userId);
+    }
 
-    const reply = await chatWithGroq(messages, {
-      model:
-        typeof body.model === "string" && body.model.trim()
-          ? body.model.trim()
-          : undefined,
-    });
+    const customGroqKey = request.headers.get("x-groq-key")?.trim() || undefined;
+    const { reply, addedTodos, addedNotes } =
+      await runAssistantWithProductivityTools({
+        basePrompt,
+        history: trimmedHistory,
+        user,
+        apiKey: customGroqKey,
+        model:
+          typeof body.model === "string" && body.model.trim()
+            ? body.model.trim()
+            : undefined,
+      });
 
-    return Response.json({ reply });
+    if (user && (addedTodos.length > 0 || addedNotes.length > 0)) {
+      await user.save();
+    }
+
+    return Response.json({ reply, addedTodos, addedNotes });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Chat failed.";
     return Response.json({ error: message }, { status: 500 });

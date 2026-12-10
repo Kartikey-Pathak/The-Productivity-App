@@ -28,7 +28,12 @@ export async function POST(request: Request): Promise<Response> {
         ? body.voiceId.trim()
         : undefined;
 
-    const audioBytes = await synthesizeSpeechWithElevenLabs(text, voiceId);
+    const customKey = request.headers.get("x-elevenlabs-key")?.trim() || undefined;
+    const audioBytes = await synthesizeSpeechWithElevenLabs(
+      text,
+      voiceId,
+      customKey,
+    );
     const audioBase64 = uint8ArrayToBase64(audioBytes);
 
     return Response.json({

@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef } from "react";
+import { type MutableRefObject, useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
+
+const TAU = Math.PI * 2;
 
 /**
  * Configuration options for the gradient orb.
@@ -105,12 +107,20 @@ const vertexShader = /* glsl */ `
   }
 `;
 
+// highp keeps noise & gradients smooth over long sessions; CPU precomputes all trig uniforms
 const fragmentShader = /* glsl */ `
-  precision mediump float;
+  #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+  #else
+    precision mediump float;
+  #endif
 
-  uniform float iTime;
+  uniform float uNoiseTime;
+  uniform float uPulse;
+  uniform vec2 uRotTrig;
+  uniform vec2 uColorTrig;
+  uniform vec2 uSpotDir;
   uniform vec3 iResolution;
-  uniform float rot;
   uniform float noiseScale;
   uniform float innerRadius;
   uniform vec3 uColor0;
@@ -165,22 +175,23 @@ const fragmentShader = /* glsl */ `
 
   vec4 draw(vec2 uv) {
     float len = length(uv);
-    // Pixels outside unit radius evaluate to alpha 0; skip noise & lighting math
-    if (len >= 1.0) {
+    // Pixels outside unit circle or inside hollow inner core evaluate to alpha 0
+    if (len >= 1.0 || len <= innerRadius) {
       return vec4(0.0);
     }
 
-    float pulse = sin(iTime * 1.5) * 0.02;
-    float n0 = snoise3(vec3(uv * noiseScale, iTime * 0.5)) * 0.5 + 0.5;
-    float r0 = mix(mix(innerRadius + pulse, 1.0, 0.4), mix(innerRadius + pulse, 1.0, 0.6), n0);
+    float n0 = snoise3(vec3(uv * noiseScale, uNoiseTime)) * 0.5 + 0.5;
+    float baseInner = innerRadius + uPulse;
+    float r0 = mix(mix(baseInner, 1.0, 0.4), mix(baseInner, 1.0, 0.6), n0);
 
     float d0 = abs(len - r0);
     float v0 = light1(1.0, 10.0, d0);
     v0 *= smoothstep(r0 * 1.05, r0, len);
-    float cl = cos(atan(uv.y, uv.x) + iTime * 2.0) * 0.5 + 0.5;
 
-    float a = iTime * -1.0;
-    vec2 pos = vec2(cos(a), sin(a)) * r0;
+    // cos(atan(y, x) + phi) computed algebraically from normalized uv & CPU sin/cos
+    float cl = ((uv.x * uColorTrig.x - uv.y * uColorTrig.y) / max(len, 1e-4)) * 0.5 + 0.5;
+
+    vec2 pos = uSpotDir * r0;
     float d = distance(uv, pos);
     float v1 = light2(1.5, 5.0, d);
     v1 *= light1(1.0, 50.0, d0);
@@ -202,9 +213,7 @@ const fragmentShader = /* glsl */ `
     float size = min(iResolution.x, iResolution.y);
     vec2 uv = (vUv * iResolution.xy - center) / size * 2.0;
 
-    float s = sin(rot);
-    float c = cos(rot);
-    uv = vec2(c * uv.x - s * uv.y, s * uv.x + c * uv.y);
+    uv = vec2(uRotTrig.x * uv.x - uRotTrig.y * uv.y, uRotTrig.y * uv.x + uRotTrig.x * uv.y);
 
     vec4 col = draw(uv);
     gl_FragColor = vec4(col.rgb * col.a, col.a);
@@ -212,23 +221,22 @@ const fragmentShader = /* glsl */ `
 `;
 
 export function GradientScene({
-  config,
+  configRef,
 }: {
-  config: Required<GradientOrbConfig>;
+  configRef: MutableRefObject<Required<GradientOrbConfig>>;
 }) {
   const materialRef = useRef<THREE.ShaderMaterial>(null);
-  const configRef = useRef(config);
   const { size, viewport } = useThree();
   const rotRef = useRef(0);
-  const lastTimeRef = useRef(0);
+  const noiseTimeRef = useRef(0);
+  const pulsePhaseRef = useRef(0);
+  const colorPhaseRef = useRef(0);
+  const spotPhaseRef = useRef(0);
+  const speakPhaseRef = useRef(0);
   const smoothReactivityRef = useRef(0);
   const hueRef = useRef(GRADIENT_ORB_DEFAULTS.hue);
   const lastAppliedHueRef = useRef(GRADIENT_ORB_DEFAULTS.hue);
   const lastSizeRef = useRef({ w: 0, h: 0 });
-
-  useEffect(() => {
-    configRef.current = config;
-  }, [config]);
 
   const geometry = useMemo(() => {
     const geo = new THREE.BufferGeometry();
@@ -249,9 +257,12 @@ export function GradientScene({
 
   const uniforms = useMemo(
     () => ({
-      iTime: { value: 0 },
+      uNoiseTime: { value: 0 },
+      uPulse: { value: 0 },
+      uRotTrig: { value: new THREE.Vector2(1, 0) },
+      uColorTrig: { value: new THREE.Vector2(1, 0) },
+      uSpotDir: { value: new THREE.Vector2(1, 0) },
       iResolution: { value: new THREE.Vector3(1, 1, 1) },
-      rot: { value: 0 },
       noiseScale: { value: GRADIENT_ORB_DEFAULTS.noiseScale },
       innerRadius: { value: GRADIENT_ORB_DEFAULTS.innerRadius },
       uColor0: { value: new THREE.Vector3(...BASE_COLOR_0) },
@@ -261,41 +272,35 @@ export function GradientScene({
     [],
   );
 
-  useFrame((state) => {
-    if (!materialRef.current) return;
+  useFrame((_, rawDelta) => {
+    const mat = materialRef.current;
+    if (!mat) return;
 
     const current = configRef.current;
-    const t = state.clock.elapsedTime;
-    const dt = Math.min(t - lastTimeRef.current, 0.1);
-    lastTimeRef.current = t;
+    const dt = Math.min(rawDelta, 0.05);
 
+    if (current.isSpeaking) {
+      speakPhaseRef.current += dt;
+    }
+
+    const sp = speakPhaseRef.current;
     const speakingWave = current.isSpeaking
-      ? 0.35 +
-        0.25 * Math.sin(t * 5.2) +
-        0.15 * Math.sin(t * 8.7 + 1.1)
+      ? 0.35 + 0.25 * Math.sin(sp * 5.2) + 0.15 * Math.sin(sp * 8.7 + 1.1)
       : 0;
     const targetActivity = Math.max(current.reactivity, speakingWave);
     smoothReactivityRef.current +=
       (targetActivity - smoothReactivityRef.current) * Math.min(1, dt * 10);
     const activity = smoothReactivityRef.current;
 
-    rotRef.current += dt * (current.rotationSpeed + activity * 1.1);
+    rotRef.current =
+      (rotRef.current + dt * (current.rotationSpeed + activity * 1.1)) % TAU;
+    pulsePhaseRef.current = (pulsePhaseRef.current + dt * 1.5) % TAU;
+    colorPhaseRef.current = (colorPhaseRef.current + dt * 2.0) % TAU;
+    spotPhaseRef.current = (spotPhaseRef.current + dt) % TAU;
+    noiseTimeRef.current += dt * 0.5;
     hueRef.current += (current.hue - hueRef.current) * Math.min(1, dt * 5);
 
-    const u = materialRef.current.uniforms;
-    if (
-      !u.iTime ||
-      !u.rot ||
-      !u.iResolution ||
-      !u.noiseScale ||
-      !u.innerRadius ||
-      !u.uColor0 ||
-      !u.uColor1 ||
-      !u.uColor2
-    ) {
-      return;
-    }
-
+    const u = mat.uniforms;
     const w = Math.max(size.width * viewport.dpr, 1);
     const h = Math.max(size.height * viewport.dpr, 1);
     if (w !== lastSizeRef.current.w || h !== lastSizeRef.current.h) {
@@ -311,8 +316,17 @@ export function GradientScene({
       setAdjustedHueColor(u.uColor2.value, BASE_COLOR_2, hueRef.current);
     }
 
-    u.iTime.value = t;
-    u.rot.value = rotRef.current;
+    u.uNoiseTime.value = noiseTimeRef.current;
+    u.uPulse.value = Math.sin(pulsePhaseRef.current) * 0.02;
+    u.uRotTrig.value.set(Math.cos(rotRef.current), Math.sin(rotRef.current));
+    u.uColorTrig.value.set(
+      Math.cos(colorPhaseRef.current),
+      Math.sin(colorPhaseRef.current),
+    );
+    u.uSpotDir.value.set(
+      Math.cos(-spotPhaseRef.current),
+      Math.sin(-spotPhaseRef.current),
+    );
     u.noiseScale.value = current.noiseScale + activity * 0.45;
     u.innerRadius.value = Math.min(0.6, current.innerRadius + activity * 0.24);
   });

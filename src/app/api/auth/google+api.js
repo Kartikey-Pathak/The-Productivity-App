@@ -78,6 +78,7 @@ export async function POST(request) {
         username: baseName,
         email,
         googleId: profile.sub || null,
+        avatar: profile.picture || null,
         chats: [],
         todos: [],
         myNotes: [],
@@ -87,9 +88,19 @@ export async function POST(request) {
         },
       });
       sendWelcomeEmail(user.email, user.username);
-    } else if (!user.googleId && profile.sub) {
-      user.googleId = profile.sub;
-      await user.save();
+    } else {
+      let changed = false;
+      if (!user.googleId && profile.sub) {
+        user.googleId = profile.sub;
+        changed = true;
+      }
+      if (profile.picture && user.avatar !== profile.picture) {
+        user.avatar = profile.picture;
+        changed = true;
+      }
+      if (changed) {
+        await user.save();
+      }
     }
 
     const token = createSessionToken(user);

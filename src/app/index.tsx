@@ -1,74 +1,23 @@
-import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
-import { Animated, Easing, Pressable, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import heroIconBlue from "@/assets/images/hero-icon-blue.png";
-import heroIconChrome from "@/assets/images/hero-icon-chrome.png";
-import heroIconGlass from "@/assets/images/hero-icon-glass.png";
-import heroIconPurple from "@/assets/images/hero-icon-purple.png";
-import { AuthBackdrop } from "@/components/ui/auth-glass";
 import { GradientOrb } from "@/components/ui/gradient-orb";
 
 export default function WelcomeScreen() {
   const router = useRouter();
   const isFocused = useIsFocused();
-  const [float] = useState(() => new Animated.Value(0));
-
-  useEffect(() => {
-    if (!isFocused) return;
-
-    const iconLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(float, {
-          toValue: 1,
-          duration: 2800,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-        Animated.timing(float, {
-          toValue: 0,
-          duration: 2800,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-
-    iconLoop.start();
-    return () => iconLoop.stop();
-  }, [float, isFocused]);
-
-  const floatUp = float.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, -7],
-  });
-
-  const floatDown = float.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 7],
-  });
-
-  const handleSignIn = () => {
-    router.push("./sign-in");
-  };
-
-  const handleSignUp = () => {
-    router.push("./sign-up");
-  };
 
   return (
-    <View className="flex-1 bg-black">
-      <AuthBackdrop />
-
-      {/* z-20: Larger transparent 3D GradientOrb */}
+    <View className="flex-1 bg-[#171819]">
+      {/* Pre-made GradientOrb directly on dark surface */}
       <View
-        className="absolute -inset-x-[15%] top-[28%] z-20 h-[64%]"
+        className="absolute -inset-x-[15%] top-[10%] z-10 h-[64%]"
         pointerEvents="none"
       >
         <GradientOrb
+          paused={!isFocused}
           config={{
             background: "transparent",
             rotationSpeed: 0.45,
@@ -76,141 +25,55 @@ export default function WelcomeScreen() {
         />
       </View>
 
-      {/* z-30: Black fade overlay on top of orbiz blending into the bottom */}
-      <View className="absolute inset-0 z-30" pointerEvents="none">
+      {/* Smooth fade into dark surface behind bottom copy & actions */}
+      <View className="absolute inset-0 z-20" pointerEvents="none">
         <LinearGradient
           colors={[
-            "rgba(0, 0, 0, 0)",
-            "rgba(0, 0, 0, 0.35)",
-            "rgba(0, 0, 0, 0.84)",
-            "#000000",
+            "rgba(23, 24, 25, 0)",
+            "rgba(23, 24, 25, 0.45)",
+            "rgba(23, 24, 25, 0.9)",
+            "#171819",
           ]}
-          locations={[0.28, 0.54, 0.75, 0.9]}
+          locations={[0.42, 0.62, 0.76, 0.88]}
           style={{ position: "absolute", inset: 0 }}
         />
       </View>
 
-      {/* z-40: Floating 3D glass & chrome hero icons */}
-      <View
-        className="absolute inset-x-0 top-0 z-40 h-[52%] items-center"
-        pointerEvents="none"
-      >
-        <View className="relative h-full w-full max-w-[430px]">
-          <Animated.View
-            renderToHardwareTextureAndroid
-            style={{
-              position: "absolute",
-              top: "14%",
-              left: "7%",
-              width: 90,
-              height: 90,
-              transform: [{ translateY: floatUp }],
-            }}
-          >
-            <Image
-              source={heroIconBlue}
-              contentFit="contain"
-              style={{ width: "100%", height: "100%" }}
-            />
-          </Animated.View>
+      <SafeAreaView className="z-30 mx-auto w-full max-w-[430px] flex-1 justify-between px-5 pb-10 pt-6">
+        <Text className="text-center text-[17px] font-medium tracking-tight text-[#F5F5F3]">
+          Welcome
+        </Text>
 
-          <Animated.View
-            renderToHardwareTextureAndroid
-            style={{
-              position: "absolute",
-              top: "8%",
-              right: "7%",
-              width: 106,
-              height: 106,
-              transform: [{ translateY: floatDown }],
-            }}
-          >
-            <Image
-              source={heroIconPurple}
-              contentFit="contain"
-              style={{ width: "100%", height: "100%" }}
-            />
-          </Animated.View>
-
-          <Animated.View
-            renderToHardwareTextureAndroid
-            style={{
-              position: "absolute",
-              top: "33%",
-              left: "20%",
-              width: 144,
-              height: 144,
-              transform: [{ translateY: floatDown }],
-            }}
-          >
-            <Image
-              source={heroIconGlass}
-              contentFit="contain"
-              style={{ width: "100%", height: "100%" }}
-            />
-          </Animated.View>
-
-          <Animated.View
-            renderToHardwareTextureAndroid
-            style={{
-              position: "absolute",
-              top: "54%",
-              right: "4%",
-              width: 108,
-              height: 96,
-              transform: [{ translateY: floatUp }],
-            }}
-          >
-            <Image
-              source={heroIconChrome}
-              contentFit="contain"
-              style={{ width: "100%", height: "100%" }}
-            />
-          </Animated.View>
-        </View>
-      </View>
-
-      {/* z-50: Foreground heading, subheading & equal-height auth buttons */}
-      <SafeAreaView className="z-50 flex-1 justify-end px-6 pb-8">
-        <View className="mb-7 items-center px-2">
-          <Text className="text-center text-3xl font-bold leading-9 tracking-tight text-white">
-            Next Generation AI For Productivity
+        {/* Bottom Headline, Subtitle & Actions */}
+        <View className="items-center">
+          <Text className="mb-3 text-center text-[28px] font-semibold leading-[34px] tracking-tight text-[#F5F5F3]">
+            Your personal assistant.
           </Text>
-          <Text className="mt-3 text-center text-sm leading-5 text-white/60">
-            Experience smarter voice conversations, instant answers, and
-            seamless productivity in one app.
+          <Text className="mb-8 max-w-[280px] text-center text-[15px] leading-[22px] text-[#A6A8A7]">
+            A smarter way to think, plan and get things done.
           </Text>
-        </View>
 
-        <View className="gap-3">
-          <Pressable
-            onPress={handleSignIn}
-            accessibilityLabel="Sign In"
-            className="h-14 w-full overflow-hidden rounded-full active:opacity-90"
-          >
-            <LinearGradient
-              colors={["#9d7cff", "#3b5bff", "#6be8f9"]}
-              start={{ x: 0, y: 0.5 }}
-              end={{ x: 1, y: 0.5 }}
-              style={{
-                flex: 1,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
+          <View className="w-full gap-3">
+            <Pressable
+              onPress={() => router.push("./sign-up")}
+              accessibilityLabel="Get Started"
+              className="w-full items-center justify-center rounded-full bg-white px-5 py-3.5 active:opacity-90"
             >
-              <Text className="text-base font-semibold text-white">
-                Sign In
+              <Text className="text-[13px] font-medium tracking-[0.2px] text-[#222321]">
+                Get Started
               </Text>
-            </LinearGradient>
-          </Pressable>
+            </Pressable>
 
-          <Pressable
-            onPress={handleSignUp}
-            accessibilityLabel="Sign Up"
-            className="h-14 w-full items-center justify-center rounded-full border border-white/10 bg-white/10 active:bg-white/15"
-          >
-            <Text className="text-base font-semibold text-white">Sign Up</Text>
-          </Pressable>
+            <Pressable
+              onPress={() => router.push("./sign-in")}
+              accessibilityLabel="I already have an account"
+              className="w-full items-center justify-center rounded-full py-3 active:opacity-75"
+            >
+              <Text className="text-[13px] font-medium tracking-[0.2px] text-[#A6A8A7]">
+                I already have an account
+              </Text>
+            </Pressable>
+          </View>
         </View>
       </SafeAreaView>
     </View>

@@ -267,8 +267,12 @@ export function useVoiceAgent(options?: {
         }
         player.replace(audioUri);
         player.play();
-      } catch {
+      } catch (speechError) {
         if (gen !== speechGenerationRef.current) return;
+        console.warn(
+          "[Voice TTS] ElevenLabs failed, falling back to device speech:",
+          speechError instanceof Error ? speechError.message : speechError,
+        );
         Speech.speak(text, {
           language: AGENT_CONFIG.speech.language,
           pitch: AGENT_CONFIG.speech.pitch,

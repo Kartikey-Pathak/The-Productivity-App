@@ -2,6 +2,7 @@
 
 import { Canvas } from "@react-three/fiber";
 import { useIsFocused } from "expo-router";
+import { memo, type MutableRefObject, useEffect, useMemo, useRef } from "react";
 
 import {
   GradientScene,
@@ -10,6 +11,42 @@ import {
 } from "./gradient-orb-scene";
 
 export type { GradientOrbConfig };
+
+const OrbCanvas = memo(function OrbCanvas({
+  configRef,
+  background,
+  paused,
+}: {
+  configRef: MutableRefObject<Required<GradientOrbConfig>>;
+  background: string;
+  paused: boolean;
+}) {
+  const isTransparent = background === "transparent";
+  const glOptions = useMemo(
+    () => ({
+      antialias: false,
+      depth: false,
+      stencil: false,
+      alpha: isTransparent,
+      powerPreference: "high-performance" as const,
+      preserveDrawingBuffer: false,
+    }),
+    [isTransparent],
+  );
+
+  return (
+    <Canvas
+      flat
+      dpr={[1, 1.25]}
+      frameloop={paused ? "never" : "always"}
+      gl={glOptions}
+      style={isTransparent ? { background: "transparent" } : undefined}
+    >
+      {!isTransparent && <color attach="background" args={[background]} />}
+      <GradientScene configRef={configRef} />
+    </Canvas>
+  );
+});
 
 export function GradientOrb({
   config: configOverrides,
@@ -22,32 +59,29 @@ export function GradientOrb({
 }) {
   const isFocused = useIsFocused();
   const config = useGradientOrbConfig(configOverrides);
+  const configRef = useRef(config);
+  useEffect(() => {
+    configRef.current = config;
+  }, [config]);
+
   const isTransparent = config.background === "transparent";
   const isPaused = paused || !isFocused;
 
   return (
     <div
       className={`h-full w-full ${className}`}
-      style={{ background: isTransparent ? "transparent" : config.background }}
+      style={{
+        background: isTransparent ? "transparent" : config.background,
+        pointerEvents: "none",
+      }}
     >
-      <Canvas
-        dpr={[1, 1.5]}
-        frameloop={isPaused ? "never" : "always"}
-        gl={{
-          antialias: false,
-          alpha: isTransparent,
-          powerPreference: "high-performance",
-        }}
-        style={isTransparent ? { background: "transparent" } : undefined}
-      >
-        {!isTransparent && (
-          <color attach="background" args={[config.background]} />
-        )}
-        <GradientScene config={config} />
-      </Canvas>
+      <OrbCanvas
+        configRef={configRef}
+        background={config.background}
+        paused={isPaused}
+      />
     </div>
   );
 }
 
 export default GradientOrb;
-

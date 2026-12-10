@@ -70,7 +70,13 @@ export async function POST(request: Request): Promise<Response> {
       audioBlob = file;
     }
 
-    const text = await transcribeAudioWithGroq(audioBlob, fileName, language);
+    const customGroqKey = request.headers.get("x-groq-key")?.trim() || undefined;
+    const text = await transcribeAudioWithGroq(
+      audioBlob,
+      fileName,
+      language,
+      customGroqKey,
+    );
     return Response.json({ text });
   } catch (error) {
     const message =

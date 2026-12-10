@@ -1,9 +1,9 @@
 import mongoose from "mongoose";
 
 import { AGENT_CONFIG } from "@/constants/agent";
+import { runAssistantWithProductivityTools } from "@/lib/ai-todos";
 import { getTokenUserId } from "@/lib/auth-server";
 import { connectDB } from "@/lib/db";
-import { chatWithGroq } from "@/lib/groq";
 import { User } from "@/models/user";
 
 function buildChatTitle(text) {
@@ -99,20 +99,21 @@ export async function POST(request) {
       return Response.json({ chat: chatDoc.toObject() });
     }
 
-    // Standard text chat: add latest user message, query LLM, save reply
+    // Standard text chat: add latest user message, query LLM, save reply, todos & notes
     const latestUserMsg = normalized[normalized.length - 1];
-    const llmHistory = [
-      {
-        role: "system",
-        content:
-          "You are a helpful, clear, and concise AI productivity assistant.",
-      },
-      ...normalized
-        .slice(-AGENT_CONFIG.maxHistoryMessages)
-        .map((m) => ({ role: m.role, content: m.text })),
-    ];
+    const llmHistory = normalized
+      .slice(-AGENT_CONFIG.maxHistoryMessages)
+      .map((m) => ({ role: m.role, content: m.text }));
 
-    const reply = await chatWithGroq(llmHistory, { maxTokens: 1024 });
+    const customGroqKey = request.headers.get("x-groq-key")?.trim() || undefined;
+    const { reply, addedTodos, addedNotes } =
+      await runAssistantWithProductivityTools({
+        basePrompt: AGENT_CONFIG.chatSystemPrompt,
+        history: llmHistory,
+        user,
+        apiKey: customGroqKey,
+        maxTokens: 1400,
+      });
     if (!reply) {
       throw new Error("Assistant returned an empty reply. Please try again.");
     }
@@ -125,7 +126,12 @@ export async function POST(request) {
     chatDoc.updatedAt = new Date();
 
     await user.save();
-    return Response.json({ reply, chat: chatDoc.toObject() });
+    return Response.json({
+      reply,
+      addedTodos,
+      addedNotes,
+      chat: chatDoc.toObject(),
+    });
   } catch (error) {
     console.error("[/api/chats POST]", error);
     return Response.json(

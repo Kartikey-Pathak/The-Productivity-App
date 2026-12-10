@@ -76,6 +76,28 @@ export async function getStoredToken() {
   return getItem(TOKEN_KEY);
 }
 
+export async function authedFetch(url, options = {}) {
+  const token = await getStoredToken();
+  if (!token) {
+    throw new Error("Please sign in again.");
+  }
+
+  const headers = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${token}`,
+    ...(options.headers || {}),
+  };
+
+  const response = await fetch(url, { ...options, headers });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error || `Request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
 export async function signUpUser({ username, email, password }) {
   const data = await postJson("/api/auth/signup", {
     username,

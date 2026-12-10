@@ -2,6 +2,8 @@ import { File, Paths } from "expo-file-system";
 import { Platform } from "react-native";
 
 import type { ChatMessage } from "@/constants/agent";
+import { getCustomKeyHeaders } from "@/lib/api-keys-client";
+import { getStoredToken } from "@/lib/auth-client";
 
 interface ApiErrorResponse {
   error?: string;
@@ -67,11 +69,14 @@ async function readAudioPayload(uri: string): Promise<{
 }
 
 export async function transcribeAudio(uri: string): Promise<string> {
-  const payload = await readAudioPayload(uri);
+  const [payload, customHeaders] = await Promise.all([
+    readAudioPayload(uri),
+    getCustomKeyHeaders(),
+  ]);
 
   const response = await fetch("/api/transcribe", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...customHeaders },
     body: JSON.stringify(payload),
   });
 
@@ -86,9 +91,21 @@ export async function transcribeAudio(uri: string): Promise<string> {
 export async function requestAssistantReply(
   messages: ChatMessage[],
 ): Promise<string> {
+  const [token, customHeaders] = await Promise.all([
+    getStoredToken(),
+    getCustomKeyHeaders(),
+  ]);
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...customHeaders,
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
   const response = await fetch("/api/chat", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify({
       messages: messages.map(({ role, content }) => ({ role, content })),
     }),
@@ -106,9 +123,10 @@ export async function requestAssistantReply(
  * Calls ElevenLabs via /api/speak and returns a local/blob URI ready for expo-audio playback.
  */
 export async function synthesizeSpeech(text: string): Promise<string> {
+  const customHeaders = await getCustomKeyHeaders();
   const response = await fetch("/api/speak", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...customHeaders },
     body: JSON.stringify({ text }),
   });
 

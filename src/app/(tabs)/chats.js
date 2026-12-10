@@ -1,12 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
+import { useIsFocused } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
   Easing,
   Keyboard,
-  KeyboardAvoidingView,
   PanResponder,
   Platform,
   Pressable,
@@ -16,12 +17,12 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import chatBotOrb from "@/assets/images/chat-bot-orb.png";
-import { AuthBackdrop } from "@/components/ui/auth-glass";
 import {
   ChatHistoryModal,
+  FormattedChatReply,
   GlassCircleButton,
   GlassPill,
   MicGradientButton,
@@ -35,6 +36,7 @@ import {
   saveVoiceTurn,
   sendChatMessage,
 } from "@/lib/chat-client";
+import { useAppearance } from "@/lib/theme-preference";
 
 const SUGGESTIONS = [
   "Tell me a fun fact!",
@@ -44,28 +46,42 @@ const SUGGESTIONS = [
 ];
 
 export default function ChatsScreen() {
+  const isFocused = useIsFocused();
+  const insets = useSafeAreaInsets();
   const user = useSessionUser();
+  const { palette } = useAppearance();
   const scrollRef = useRef(null);
+  const rootRef = useRef(null);
 
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const restBottom =
+    Platform.OS === "ios"
+      ? Math.max(insets.bottom, 12) + 8
+      : Math.max(insets.bottom + 68, 80);
+
   const [chats, setChats] = useState([]);
+  const [loadingChats, setLoadingChats] = useState(true);
   const [activeChatId, setActiveChatId] = useState(null);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
 
-  // Full-screen black modal sliding in from the left edge
+  // Full-screen modal sliding in from the left edge
   const [modalVisible, setModalVisible] = useState(false);
   const [modalX] = useState(() => new Animated.Value(-screenWidth));
 
   // Smooth fade animation between normal chat UI and voice orbiz mode
   const [voiceAnim] = useState(() => new Animated.Value(0));
   const [showOrbiz, setShowOrbiz] = useState(false);
-  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [bottomPad] = useState(() => new Animated.Value(restBottom));
 
   const activeChatIdRef = useRef(activeChatId);
   const voiceSaveChainRef = useRef(Promise.resolve());
+  const rootBottomRef = useRef(screenHeight);
+  const restBottomRef = useRef(restBottom);
+  const kbOpenRef = useRef(false);
+  const messageCountRef = useRef(0);
 
   useEffect(() => {
     activeChatIdRef.current = activeChatId;
@@ -80,6 +96,9 @@ export default function ChatsScreen() {
       })
       .catch(() => {
         // Keep empty state cleanly when offline or before login completes
+      })
+      .finally(() => {
+        if (active) setLoadingChats(false);
       });
     return () => {
       active = false;
@@ -87,19 +106,61 @@ export default function ChatsScreen() {
   }, [user?.id]);
 
   useEffect(() => {
+    restBottomRef.current = restBottom;
+    if (!kbOpenRef.current) {
+      bottomPad.setValue(restBottom);
+    }
+  }, [restBottom, bottomPad]);
+
+  useEffect(() => {
+    messageCountRef.current = messages.length;
+  }, [messages.length]);
+
+  useEffect(() => {
     const showEvent =
       Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
     const hideEvent =
       Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
-    const showSub = Keyboard.addListener(showEvent, () => setKeyboardOpen(true));
-    const hideSub = Keyboard.addListener(hideEvent, () =>
-      setKeyboardOpen(false),
-    );
+
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      kbOpenRef.current = true;
+      const screenY = e?.endCoordinates?.screenY;
+      const kbHeight = e?.endCoordinates?.height || 0;
+      const overlap =
+        typeof screenY === "number"
+          ? Math.max(0, rootBottomRef.current - screenY)
+          : kbHeight;
+      const target = overlap > 0 ? overlap + 8 : 8;
+
+      Animated.timing(bottomPad, {
+        toValue: target,
+        duration: Platform.OS === "ios" ? Math.min(e?.duration || 140, 140) : 95,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }).start();
+
+      if (messageCountRef.current > 0) {
+        requestAnimationFrame(() =>
+          scrollRef.current?.scrollToEnd({ animated: true }),
+        );
+      }
+    });
+
+    const hideSub = Keyboard.addListener(hideEvent, (e) => {
+      kbOpenRef.current = false;
+      Animated.timing(bottomPad, {
+        toValue: restBottomRef.current,
+        duration: Platform.OS === "ios" ? Math.min(e?.duration || 150, 150) : 120,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: false,
+      }).start();
+    });
+
     return () => {
       showSub.remove();
       hideSub.remove();
     };
-  }, []);
+  }, [bottomPad]);
 
   useEffect(() => {
     if (messages.length > 0) {
@@ -176,35 +237,40 @@ export default function ChatsScreen() {
     dismissError: dismissVoiceError,
   } = useVoiceAgent({ onTurnComplete: handleVoiceTurnComplete });
 
-  // Swipe right from left edge to drag open the full-screen black modal
-  const screenPan = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_, gesture) =>
-          !sessionActive &&
-          !modalVisible &&
-          gesture.x0 <= 48 &&
-          gesture.dx > 12 &&
-          Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.2,
-        onPanResponderGrant: () => {
-          Keyboard.dismiss();
-          modalX.setValue(-screenWidth);
-          setModalVisible(true);
-        },
-        onPanResponderMove: (_, gesture) => {
-          const next = Math.min(0, Math.max(-screenWidth, -screenWidth + gesture.dx));
-          modalX.setValue(next);
-        },
-        onPanResponderRelease: (_, gesture) => {
-          if (gesture.dx > screenWidth * 0.25 || gesture.vx > 0.35) {
-            animateModalOpen(false);
-          } else {
-            closeModal();
-          }
-        },
-      }),
-    [sessionActive, modalVisible, modalX, screenWidth, animateModalOpen, closeModal],
-  );
+  // Swipe right from left edge to drag open the conversations modal
+  const screenPan = useMemo(() => {
+    const isEdgeRightSwipe = (_, gesture) =>
+      !sessionActive &&
+      !modalVisible &&
+      gesture.x0 <= 48 &&
+      gesture.dx > 10 &&
+      Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.2;
+
+    const finishOpenSwipe = (_, gesture) => {
+      if (gesture.dx > screenWidth * 0.22 || gesture.vx > 0.3) {
+        animateModalOpen(false);
+      } else {
+        closeModal();
+      }
+    };
+
+    return PanResponder.create({
+      onMoveShouldSetPanResponder: isEdgeRightSwipe,
+      onMoveShouldSetPanResponderCapture: isEdgeRightSwipe,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => {
+        Keyboard.dismiss();
+        modalX.setValue(-screenWidth);
+        setModalVisible(true);
+      },
+      onPanResponderMove: (_, gesture) => {
+        const next = Math.min(0, Math.max(-screenWidth, -screenWidth + gesture.dx));
+        modalX.setValue(next);
+      },
+      onPanResponderRelease: finishOpenSwipe,
+      onPanResponderTerminate: finishOpenSwipe,
+    });
+  }, [sessionActive, modalVisible, modalX, screenWidth, animateModalOpen, closeModal]);
 
   // Fade chat UI out and orbiz + mic in when voice talking starts, and reverse on stop
   useEffect(() => {
@@ -313,14 +379,22 @@ export default function ChatsScreen() {
   const isEmpty = messages.length === 0;
 
   return (
-    <View className="flex-1 bg-black" {...screenPan.panHandlers}>
-      <AuthBackdrop />
+    <View
+      ref={rootRef}
+      onLayout={() => {
+        rootRef.current?.measureInWindow((_, y, __, height) => {
+          if (height > 0) {
+            rootBottomRef.current = y + height;
+          }
+        });
+      }}
+      style={{ flex: 1, backgroundColor: palette.surface }}
+      {...screenPan.panHandlers}
+    >
+      {isFocused ? <StatusBar style={palette.statusBar} /> : null}
 
-      <KeyboardAvoidingView behavior="padding" className="z-20 flex-1">
-        <SafeAreaView
-          className="flex-1"
-          edges={keyboardOpen ? ["top"] : ["top", "bottom"]}
-        >
+      <SafeAreaView className="z-20 flex-1" edges={["top"]}>
+        <Animated.View style={{ flex: 1, paddingBottom: bottomPad }}>
           <View className="relative flex-1">
             {/* Normal Chat UI: smoothly fades out when voice mode opens */}
             <Animated.View
@@ -361,10 +435,16 @@ export default function ChatsScreen() {
                       contentFit="contain"
                       style={{ width: 176, height: 176 }}
                     />
-                    <Text className="mt-5 text-sm font-medium text-white/60">
+                    <Text
+                      style={{ color: palette.inkSecondary }}
+                      className="mt-5 text-[14px] font-medium"
+                    >
                       Hello {user?.username || "there"}
                     </Text>
-                    <Text className="mt-2 text-center text-3xl font-bold leading-9 text-white">
+                    <Text
+                      style={{ color: palette.ink }}
+                      className="mt-2 text-center text-[28px] font-semibold leading-[34px] tracking-tight"
+                    >
                       How can I help{"\n"}you today?
                     </Text>
                   </Pressable>
@@ -387,25 +467,33 @@ export default function ChatsScreen() {
                         const isUser = msg.role === "user";
                         return isUser ? (
                           <View key={msg._id || idx} className="flex-row justify-end">
-                            <View className="max-w-[82%] rounded-3xl border border-white/15 bg-white/15 px-4 py-3">
-                              <Text className="text-base leading-6 text-white">
+                            <View
+                              style={{ backgroundColor: palette.userBubbleBg }}
+                              className="max-w-[82%] rounded-[20px] rounded-br-[8px] px-4 py-3"
+                            >
+                              <Text
+                                style={{ color: palette.userBubbleInk }}
+                                className="text-[15px] leading-[22px]"
+                              >
                                 {msg.text}
                               </Text>
                             </View>
                           </View>
                         ) : (
-                          <View key={msg._id || idx} className="w-full px-1 py-1">
-                            <Text className="text-[17px] leading-7 text-white/95">
-                              {msg.text}
-                            </Text>
-                          </View>
+                          <FormattedChatReply
+                            key={msg._id || idx}
+                            text={msg.text}
+                          />
                         );
                       })}
 
                       {sending ? (
                         <View className="flex-row items-center gap-2.5 px-1 py-2">
-                          <ActivityIndicator size="small" color="#93c5fd" />
-                          <Text className="text-base text-white/75">
+                          <ActivityIndicator size="small" color={palette.accent} />
+                          <Text
+                            style={{ color: palette.inkSecondary }}
+                            className="text-[15px]"
+                          >
                             Thinking...
                           </Text>
                         </View>
@@ -416,7 +504,10 @@ export default function ChatsScreen() {
 
                 {error || voiceError ? (
                   <Pressable onPress={dismissVoiceError}>
-                    <Text className="px-5 pb-2 text-center text-xs text-rose-300">
+                    <Text
+                      style={{ color: palette.error }}
+                      className="px-5 pb-2 text-center text-xs"
+                    >
                       {error || voiceError}
                     </Text>
                   </Pressable>
@@ -437,9 +528,16 @@ export default function ChatsScreen() {
                       <Pressable
                         key={item}
                         onPress={() => handleSend(item)}
-                        className="rounded-full border border-white/20 bg-white/10 px-4 py-2 active:bg-white/20"
+                        style={{
+                          backgroundColor: palette.card,
+                          borderColor: palette.border,
+                        }}
+                        className="rounded-full border px-4 py-2 active:opacity-75"
                       >
-                        <Text className="text-xs font-medium text-white/85">
+                        <Text
+                          style={{ color: palette.ink }}
+                          className="text-[12px] font-medium"
+                        >
                           {item}
                         </Text>
                       </Pressable>
@@ -448,29 +546,18 @@ export default function ChatsScreen() {
                 ) : null}
 
                 {/* Bottom glass composer row */}
-                <View
-                  className={`flex-row items-center gap-2.5 px-4 pt-2 ${keyboardOpen ? "pb-2" : "pb-3"
-                    }`}
-                >
-                  <GlassCircleButton
-                    onPress={startNewChat}
-                    accessibilityLabel="New conversation"
-                    iosSymbol="plus"
-                    androidIcon="add"
-                    size={46}
-                    iconSize={20}
-                  />
-
+                <View className="flex-row items-center gap-2.5 px-4 pb-1 pt-2">
                   <GlassPill style={{ flex: 1 }}>
-                    <View className="h-15  flex-row items-center pl-4 pr-2">
+                    <View className="h-[52px] flex-row items-center pl-4 pr-1.5">
                       <TextInput
                         value={input}
                         onChangeText={setInput}
                         onSubmitEditing={() => handleSend()}
                         returnKeyType="send"
                         placeholder="Ask anything..."
-                        placeholderTextColor="rgba(255, 255, 255, 0.55)"
-                        className="flex-1 text-sm text-white"
+                        placeholderTextColor={palette.inkSecondary}
+                        style={{ color: palette.ink }}
+                        className="flex-1 text-[15px]"
                       />
 
                       {input.trim().length > 0 ? (
@@ -478,23 +565,24 @@ export default function ChatsScreen() {
                           onPress={() => handleSend()}
                           disabled={sending}
                           accessibilityLabel="Send message"
-                          className="h-8 w-8 items-center justify-center rounded-full bg-white/25 active:opacity-75"
+                          style={{ backgroundColor: palette.primaryActionBg }}
+                          className="h-10 w-10 items-center justify-center rounded-full active:opacity-75"
                         >
-                          <Ionicons name="arrow-up" size={16} color="#ffffff" />
+                          <Ionicons
+                            name="arrow-up"
+                            size={20}
+                            color={palette.primaryActionInk}
+                          />
                         </Pressable>
-                      ) : (
-                        <Pressable
-                          onPress={handleToggleVoice}
-                          accessibilityLabel="Start voice mode"
-                          className="h-8 w-8 items-center justify-center rounded-full bg-indigo-400/35 active:opacity-75"
-                        >
-                          <Ionicons name="pulse" size={16} color="#ffffff" />
-                        </Pressable>
-                      )}
+                      ) : null}
                     </View>
                   </GlassPill>
 
-                  <MicGradientButton onPress={handleToggleVoice} active={false} />
+                  <MicGradientButton
+                    onPress={handleToggleVoice}
+                    active={false}
+                    size={52}
+                  />
                 </View>
               </View>
             </Animated.View>
@@ -511,6 +599,7 @@ export default function ChatsScreen() {
                 >
                   <View className="h-80 w-80">
                     <GradientOrb
+                      paused={!sessionActive}
                       config={{
                         background: "transparent",
                         hue: orbHue,
@@ -522,7 +611,7 @@ export default function ChatsScreen() {
                   </View>
                 </View>
 
-                <View className="items-center pb-4">
+                <View className="items-center pb-2">
                   <MicGradientButton
                     onPress={handleToggleVoice}
                     active={sessionActive}
@@ -532,8 +621,8 @@ export default function ChatsScreen() {
               </Animated.View>
             ) : null}
           </View>
-        </SafeAreaView>
-      </KeyboardAvoidingView>
+        </Animated.View>
+      </SafeAreaView>
 
       <ChatHistoryModal
         visible={modalVisible}
@@ -542,6 +631,7 @@ export default function ChatsScreen() {
         onSnapOpen={() => animateModalOpen(false)}
         onClose={closeModal}
         chats={chats}
+        loading={loadingChats}
         activeChatId={activeChatId}
         onSelectChat={handleSelectChat}
         onNewChat={startNewChat}

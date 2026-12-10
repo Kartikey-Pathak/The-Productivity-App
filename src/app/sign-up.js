@@ -1,21 +1,23 @@
-import { Link } from "expo-router";
-import { useState } from "react";
+import { useRouter } from "expo-router";
+import { useCallback, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import {
-  AuthDivider,
-  AuthField,
-  AuthGoogleButton,
-  AuthScreenShell,
-  AuthSubmitButton,
-} from "@/components/ui/auth-glass";
+  AuthModalShell,
+  AuthSheetDivider,
+  AuthSheetField,
+  AuthSheetGoogleButton,
+  AuthSheetSubmitButton,
+} from "@/components/ui/auth-sheet";
 import { useGoogleAuth } from "@/hooks/use-google-auth";
 import { signUpUser } from "@/lib/auth-client";
 
 export default function SignUpScreen() {
+  const router = useRouter();
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [focusedField, setFocusedField] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -23,6 +25,8 @@ export default function SignUpScreen() {
     onSuccess: () => {},
     onError: (msg) => setError(msg),
   });
+
+  const handleClearFocus = useCallback(() => setFocusedField(null), []);
 
   const handleSignUp = async () => {
     if (!username.trim() || !email.trim() || !password) {
@@ -46,66 +50,82 @@ export default function SignUpScreen() {
   };
 
   return (
-    <AuthScreenShell>
-      <Text className="text-2xl font-bold text-white">Welcome User</Text>
-      <Text className="mt-2 text-sm leading-5 text-white/60">
-        Create your account to get started with AI productivity tools.
+    <AuthModalShell
+      title="Create your account."
+      subtitle="Your personal workspace starts here."
+      hasFocus={focusedField !== null}
+      onClearFocus={handleClearFocus}
+      footer={
+        <View className="flex-row items-center justify-center gap-1">
+          <Text className="text-[13px] text-[#6B6C68]">
+            Already have an account?
+          </Text>
+          <Pressable onPress={() => router.replace("/sign-in")} hitSlop={8}>
+            <Text className="text-[12px] font-medium text-[#222321] underline">
+              Sign In
+            </Text>
+          </Pressable>
+        </View>
+      }
+    >
+      <AuthSheetField
+        label="Username"
+        value={username}
+        onChangeText={setUsername}
+        onFocus={() => setFocusedField("username")}
+        onBlur={() =>
+          setFocusedField((prev) => (prev === "username" ? null : prev))
+        }
+        placeholder="projectmayhem"
+        autoCapitalize="none"
+      />
+
+      <AuthSheetField
+        label="Email Address"
+        value={email}
+        onChangeText={setEmail}
+        onFocus={() => setFocusedField("email")}
+        onBlur={() =>
+          setFocusedField((prev) => (prev === "email" ? null : prev))
+        }
+        placeholder="you@example.com"
+        keyboardType="email-address"
+        autoCapitalize="none"
+      />
+
+      <AuthSheetField
+        label="Password"
+        value={password}
+        onChangeText={setPassword}
+        onFocus={() => setFocusedField("password")}
+        onBlur={() =>
+          setFocusedField((prev) => (prev === "password" ? null : prev))
+        }
+        placeholder="At least 6 characters"
+        autoCapitalize="none"
+        secureTextEntry
+      />
+
+      <Text className="mb-3 text-[12px] text-[#6B6C68]">
+        Note: Your password will be encrypted.
       </Text>
 
-      <View className="mt-7">
-        <AuthField
-          label="Username"
-          value={username}
-          onChangeText={setUsername}
-          placeholder="projectmayhem"
-          autoCapitalize="none"
-        />
+      {error ? (
+        <Text className="mb-3 text-[12px] text-[#A05E5E]">{error}</Text>
+      ) : null}
 
-        <AuthField
-          label="Email Address"
-          value={email}
-          onChangeText={setEmail}
-          placeholder="you@example.com"
-          keyboardType="email-address"
-          autoCapitalize="none"
-        />
+      <AuthSheetSubmitButton
+        label={loading ? "Creating..." : "Create Account"}
+        onPress={handleSignUp}
+        loading={loading}
+      />
 
-        <AuthField
-          label="Password"
-          value={password}
-          onChangeText={setPassword}
-          placeholder="••••••••"
-          autoCapitalize="none"
-          secureTextEntry
-        />
+      <AuthSheetDivider />
 
-        <Text className="mb-3 text-xs text-white/45">
-          Note: Your password will be encrypted.
-        </Text>
-
-        {error ? (
-          <Text className="mb-2 text-xs text-rose-400">{error}</Text>
-        ) : null}
-
-        <AuthSubmitButton
-          label={loading ? "Creating..." : "Sign Up →"}
-          onPress={handleSignUp}
-          loading={loading}
-        />
-      </View>
-
-      <AuthDivider />
-
-      <AuthGoogleButton onPress={startGoogleAuth} loading={googleLoading} />
-
-      <View className="mt-7 flex-row items-center justify-center gap-1">
-        <Text className="text-sm text-white/60">Already have an account?</Text>
-        <Link href="/sign-in" replace asChild>
-          <Pressable hitSlop={8}>
-            <Text className="text-sm font-semibold text-cyan-400">Sign In</Text>
-          </Pressable>
-        </Link>
-      </View>
-    </AuthScreenShell>
+      <AuthSheetGoogleButton
+        onPress={startGoogleAuth}
+        loading={googleLoading}
+      />
+    </AuthModalShell>
   );
 }

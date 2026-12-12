@@ -88,7 +88,7 @@ export function AuthGlassCard({ children }) {
       <BlurView
         intensity={40}
         tint="dark"
-        experimentalBlurMethod="dimezisBlurView"
+        blurMethod="dimezisBlurView"
         style={{ backgroundColor: "rgba(0, 0, 0, 0.48)", padding: 24 }}
       >
         {children}

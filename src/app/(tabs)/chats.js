@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
-import { useIsFocused } from "expo-router";
+import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -47,6 +47,7 @@ const SUGGESTIONS = [
 
 export default function ChatsScreen() {
   const isFocused = useIsFocused();
+  const { startVoice } = useLocalSearchParams();
   const insets = useSafeAreaInsets();
   const user = useSessionUser();
   const { palette } = useAppearance();
@@ -75,6 +76,8 @@ export default function ChatsScreen() {
   const [voiceAnim] = useState(() => new Animated.Value(0));
   const [showOrbiz, setShowOrbiz] = useState(false);
   const [bottomPad] = useState(() => new Animated.Value(restBottom));
+
+  const lastVoiceParamRef = useRef(null);
 
   const activeChatIdRef = useRef(activeChatId);
   const voiceSaveChainRef = useRef(Promise.resolve());
@@ -285,6 +288,16 @@ export default function ChatsScreen() {
       }
     });
   }, [sessionActive, voiceAnim]);
+
+  useEffect(() => {
+    const param = Array.isArray(startVoice) ? startVoice[0] : startVoice;
+    if (!param || param === lastVoiceParamRef.current) return;
+    lastVoiceParamRef.current = param;
+    if (!sessionActive) {
+      Keyboard.dismiss();
+      void toggleSession();
+    }
+  }, [startVoice, sessionActive, toggleSession]);
 
   const handleToggleVoice = async () => {
     Keyboard.dismiss();
@@ -588,7 +601,7 @@ export default function ChatsScreen() {
             </Animated.View>
 
             {/* Voice Talking Mode: only orbiz (in place of bot image) + mic button on same backdrop */}
-            {showOrbiz ? (
+            {showOrbiz || sessionActive ? (
               <Animated.View
                 style={{ position: "absolute", inset: 0, opacity: voiceAnim }}
                 pointerEvents={sessionActive ? "box-none" : "none"}

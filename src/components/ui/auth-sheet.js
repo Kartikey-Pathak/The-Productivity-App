@@ -159,7 +159,7 @@ export function AuthModalShell({
           <BlurView
             intensity={28}
             tint="dark"
-            experimentalBlurMethod="dimezisBlurView"
+            blurMethod="dimezisBlurView"
             style={{ flex: 1 }}
           />
         </Animated.View>

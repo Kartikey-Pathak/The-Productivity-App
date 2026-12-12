@@ -27,8 +27,8 @@ import {
   getCachedNotes,
   loadUserNotes,
 } from "@/lib/notes-client";
-import { addUserTodo, deleteUserTodo, getCachedTodos, loadUserTodos, toggleUserTodo } from "@/lib/todo-client";
 import { useAppearance } from "@/lib/theme-preference";
+import { addUserTodo, deleteUserTodo, getCachedTodos, loadUserTodos, toggleUserTodo } from "@/lib/todo-client";
 
 if (
   Platform.OS === "android" &&
@@ -517,14 +517,14 @@ export default function HomeScreen() {
             borderBottomLeftRadius: 36,
             borderBottomRightRadius: 36,
             paddingHorizontal: 20,
-            paddingBottom: 28,
+            paddingBottom: 20,
             marginTop: -extraTop,
-            paddingTop: extraTop + Math.max(insets.top, 16) + 8,
+            paddingTop: extraTop + Math.max(insets.top, 14) + 2,
             transform: [{ translateY: heroTranslateY }],
           }}
         >
           {/* Top Bar */}
-          <View className="mb-4 flex-row items-center gap-3">
+          <View className="mb-2.5 flex-row items-center gap-3">
             <View
               style={{
                 backgroundColor: palette.heroElevated,
@@ -547,13 +547,7 @@ export default function HomeScreen() {
               >
                 {getTimeGreeting()}, {displayName}.
               </Text>
-              <Text
-                numberOfLines={1}
-                style={{ color: palette.heroInkSecondary }}
-                className="text-[13px]"
-              >
-                What would you like to accomplish today?
-              </Text>
+             
             </View>
           </View>
 
@@ -563,10 +557,10 @@ export default function HomeScreen() {
               style={{ color: palette.heroInkSecondary }}
               className="mb-2 text-[11px] font-medium uppercase tracking-[0.8px]"
             >
-              YOUR AI ASSISTANT
+              GROQ
             </Text>
 
-            <View className="mb-3 h-48 w-48 items-center justify-center">
+            <View className="mb-2 h-36 w-36 items-center justify-center">
               <GradientOrb
                 paused={
                   !isFocused ||
@@ -583,13 +577,13 @@ export default function HomeScreen() {
 
             <Text
               style={{ color: palette.heroInk }}
-              className="mb-1.5 text-center text-[28px] font-semibold leading-[34px] tracking-tight"
+              className="mb-1 text-center text-[24px] font-semibold leading-[30px] tracking-tight"
             >
               Ready when you are.
             </Text>
             <Text
               style={{ color: palette.heroInkSecondary }}
-              className="mb-6 max-w-[270px] text-center text-[13px] leading-[19px]"
+              className="mb-4 max-w-[270px] text-center text-[13px] leading-[19px]"
             >
               Talk to your assistant or start a conversation.
             </Text>
@@ -597,7 +591,12 @@ export default function HomeScreen() {
             {/* Dual Primary Actions */}
             <View className="w-full flex-row gap-3">
               <Pressable
-                onPress={() => router.push("/ai")}
+                onPress={() =>
+                  router.navigate({
+                    pathname: "/(tabs)/chats",
+                    params: { startVoice: String(Date.now()) },
+                  })
+                }
                 accessibilityLabel="Start Voice"
                 style={{ backgroundColor: palette.heroButtonBg }}
                 className="flex-1 flex-row items-center justify-center gap-2 rounded-full px-4 py-3 active:opacity-90"

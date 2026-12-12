@@ -61,7 +61,7 @@ function GlassSurface({ radius = 999 }) {
       <BlurView
         intensity={38}
         tint={palette.glassTint}
-        experimentalBlurMethod="dimezisBlurView"
+        blurMethod="dimezisBlurView"
         style={{ flex: 1 }}
       />
     </View>
@@ -314,7 +314,7 @@ export function ChatHistoryModal({
           <BlurView
             intensity={42}
             tint={palette.glassTint}
-            experimentalBlurMethod="dimezisBlurView"
+            blurMethod="dimezisBlurView"
             style={{
               flex: 1,
               backgroundColor: palette.isDark

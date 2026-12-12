@@ -21,8 +21,6 @@ export default function RootLayout() {
         <Stack.Protected guard={isSignedIn}>
           <Stack.Screen name="(tabs)" options={{ gestureEnabled: false }} />
         </Stack.Protected>
-
-        <Stack.Screen name="ai" />
       </Stack>
     </>
   );
